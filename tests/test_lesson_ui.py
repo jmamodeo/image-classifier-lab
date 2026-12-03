@@ -53,12 +53,12 @@ def snapshot(
         device="cpu",
         signature=signature,
         trained=trained,
-        inference_backends=("cpu",),
+        inference_backend="cpu",
         precision="float32",
     )
 
 
-def record(mode: str = "Novel", peak: int | None = None) -> RunRecord:
+def record(mode: str = "From Scratch", peak: int | None = None) -> RunRecord:
     return RunRecord(
         mode=mode,
         learning_rate=0.001,
@@ -249,7 +249,7 @@ def test_hardware_lessons_list_devices_and_runs() -> None:
     app = AppTest.from_function(
         section_script, args=(snapshot(), "hardware"), default_timeout=TIMEOUT
     )
-    app.session_state[RUN_LOG_KEY] = (record(), record("Transfer", peak=2048))
+    app.session_state[RUN_LOG_KEY] = (record(), record("Pretrained", peak=2048))
     app.run()
     assert not app.exception
     assert any(text.startswith("CUDA peak is the allocator") for text in captions(app))
@@ -265,11 +265,11 @@ def test_run_log_is_empty_before_the_first_run() -> None:
 
 def test_run_log_shows_settings_results_and_timing() -> None:
     app = AppTest.from_function(run_log_script, default_timeout=TIMEOUT)
-    app.session_state[RUN_LOG_KEY] = (record(), record("Transfer"), "not a record")
+    app.session_state[RUN_LOG_KEY] = (record(), record("Pretrained"), "not a record")
     app.run()
     assert not app.exception
     runs, timing = (table.value for table in app.table)
-    assert list(runs["Mode"]) == ["Novel", "Transfer"]
+    assert list(runs["Mode"]) == ["From Scratch", "Pretrained"]
     assert list(runs["Val acc."]) == ["75%", "75%"]
     assert list(runs["Augment"]) == ["on", "on"]
     assert list(timing["Train s/epoch"]) == ["0.25", "0.25"]

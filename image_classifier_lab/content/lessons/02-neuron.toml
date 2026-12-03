@@ -34,8 +34,8 @@ paragraphs = [
     may be negative. It is not yet a share of anything.""",
   """\
     The lines under the chart are read from this model, for the class count \
-    currently set in the lab. Transfer mode trains this layer and freezes \
-    everything in front of it. Novel mode trains this layer too, and also \
+    currently set in the lab. Pretrained mode trains this layer and freezes \
+    everything in front of it. From Scratch mode trains this layer too, and also \
     trains the rest.""",
 ]
 visual = "final_layer"
@@ -61,24 +61,24 @@ formula = '\mathrm{share}_i = e^{z_i} \big/ \sum_j e^{z_j}'
 [exercise]
 changed = ["mode"]
 instructions = """\
-  Stay on Built-in shapes. Change only Learning mode, from Transfer to Novel \
-  and back, and read the two parameter cards in Under the hood, below the \
-  classifier. You do not need to press Train."""
+  Stay on Built-in shapes. Change only Learning mode, from Pretrained to From Scratch \
+  and back, and read this lesson's final-layer parameter counts and mode caption. \
+  You do not need to press Train."""
 look_for = """\
-  The total parameter count is the same on both cards. Transfer's trainable \
-  count is only the new final layer. Novel's trainable count equals the total. \
-  The final-layer arithmetic in this section should match Transfer's trainable \
+  The total parameter count is the same for both modes. Pretrained's trainable \
+  count is only the new final layer. From Scratch's trainable count equals the total. \
+  The final-layer arithmetic in this section should match Pretrained's trainable \
   count for the class count you are looking at (three, for the built-in \
   shapes)."""
 question = """\
-  Transfer's trainable count equals (inputs × classes) + classes. Where do the \
+  Pretrained's trainable count equals (inputs × classes) + classes. Where do the \
   inputs come from, and why is the rest of the network missing from that \
   count?"""
 answer = """\
   The convolutions end in a global average pool that leaves one number per \
   channel of the last stage. That width is the input count of the final layer; \
   this section prints it from the model. Each class gets one weight for each \
-  of those numbers, plus one bias. In Transfer mode every earlier parameter is \
+  of those numbers, plus one bias. In Pretrained mode every earlier parameter is \
   frozen, so it is in the total and not in the trainable count. The new final \
-  layer starts with random weights in both modes. Transfer's head start is the \
+  layer starts with random weights in both modes. Pretrained's head start is the \
   frozen feature extractor in front of that layer."""

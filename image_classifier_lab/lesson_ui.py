@@ -76,6 +76,7 @@ from image_classifier_lab.diagrams import (
 )
 from image_classifier_lab.errors import TrainingError
 from image_classifier_lab.examples import make_shape_dataset
+from image_classifier_lab.hardware import INFERENCE_LABELS
 from image_classifier_lab.measure import (
     MEASURE_NOTES,
     Analysis,
@@ -124,7 +125,7 @@ class LabSnapshot:
     device: str
     signature: tuple[object, ...] | None
     trained: TrainedRun | None
-    inference_backends: tuple[str, ...]
+    inference_backend: str | None
     precision: Precision
 
 
@@ -491,10 +492,10 @@ def _filter_source(snapshot: LabSnapshot) -> tuple[torch.Tensor, str]:
     if trained is None or not hasattr(trained.model, "conv1"):
         return novel_conv1_weight(), (
             "No trained model yet. These are random first-layer filters from a seeded "
-            "novel-mode network, before any training. Each filter is scaled on its own "
+            "From Scratch network, before any training. Each filter is scaled on its own "
             "so the picture is visible; the network does not do that scaling. The "
             "feature maps are this layer applied to a built-in circle. Train in "
-            "Transfer mode and come back to see the ImageNet filters, which stay frozen."
+            "Pretrained mode and come back to see the ImageNet filters, which stay frozen."
         )
     weight = trained.model.conv1.weight.detach().float().cpu().clone()
     stale = ""
@@ -504,14 +505,14 @@ def _filter_source(snapshot: LabSnapshot) -> tuple[torch.Tensor, str]:
         )
     if trained.mode is LearningMode.TRANSFER:
         text = (
-            "First-layer filters from your latest Transfer run. That layer came from "
+            "First-layer filters from your latest Pretrained run. That layer came from "
             "the ImageNet weights and this run did not update it. The feature maps are "
             "that layer applied to a built-in circle, so the picture stays comparable. "
             "Each filter is scaled on its own for display."
         )
     else:
         text = (
-            "First-layer filters from your latest Novel run. They started random. "
+            "First-layer filters from your latest From Scratch run. They started random. "
             "The feature maps are that layer applied to a built-in circle. Each filter "
             "is scaled on its own for display."
         )
@@ -574,13 +575,13 @@ def _batchnorm(_snapshot: LabSnapshot) -> None:
         torch.set_rng_state(state)
     left, right = st.columns(2)
     with left, st.container(border=True):
-        st.markdown("**Transfer**")
+        st.markdown("**Pretrained**")
         st.write(
             "BatchNorm stays in evaluation. The stored ImageNet mean and variance "
             "are what every batch uses, and they are not updated."
         )
     with right, st.container(border=True):
-        st.markdown("**Novel**")
+        st.markdown("**From Scratch**")
         st.write(
             "BatchNorm trains with the batches. After each epoch the stored mean and "
             "variance are recomputed from the training images. That pass does not "
@@ -589,7 +590,7 @@ def _batchnorm(_snapshot: LabSnapshot) -> None:
     st.caption(
         f"PyTorch's BatchNorm momentum defaults to {momentum:g} in this installation. "
         "On a handful of images that default barely moves the stored averages, which "
-        "is why Novel mode recomputes them."
+        "is why From Scratch mode recomputes them."
     )
 
 
@@ -658,7 +659,7 @@ def _devices(snapshot: LabSnapshot) -> None:
     if any(item.peak_memory_bytes for item in run_log()):
         st.caption(
             "CUDA peak is the allocator's high-water mark on the training side of the "
-            "epoch, including a Novel-mode BatchNorm refresh and not the validation pass. "
+            "epoch, including a From Scratch BatchNorm refresh and not the validation pass. "
             "CPU and MPS runs leave that cell empty."
         )
 
@@ -694,7 +695,7 @@ def _on_device(snapshot: LabSnapshot) -> None:
     if not _run_matches(snapshot):
         st.warning("These measurements use the previous run; the lab settings have changed.")
     precision = snapshot.precision
-    backends = snapshot.inference_backends
+    backend = snapshot.inference_backend
     exports = st.session_state.get("coreml_exports", {})
     exported = exports.get((trained.signature, precision))
     if exported is not None:
@@ -702,45 +703,49 @@ def _on_device(snapshot: LabSnapshot) -> None:
         render_verification(exported)
     else:
         st.info(f"Convert to Core ML in the lab to measure the {precision} package.")
-    if not backends:
-        st.info("Select an inference backend in Hardware to measure it.")
+    timings = st.session_state.setdefault("inference_timings", {})
+    if backend is None:
+        st.info("Select inference hardware in the sidebar to measure it.")
+    else:
+        coreml = backend in COMPUTE_UNITS
+        label = INFERENCE_LABELS[backend]
+        runtime = f"Core ML {backend}" if coreml else "PyTorch"
+        st.write(f"Selected: {label} · {runtime}")
+        if coreml and exported is None:
+            st.info(f"Convert to Core ML in the lab to measure {label}.")
+        elif st.button("Measure on-device inference"):
+            try:
+                with st.spinner("Measuring batch-one inference..."):
+                    (timing,) = benchmark_export(
+                        exported, trained.model, trained.val_images[0], backends=(backend,)
+                    )
+            except Exception as exc:
+                st.error(f"Could not measure inference: {exc}")
+            else:
+                row_precision = precision if coreml else "float32"
+                key = (trained.signature, backend, row_precision)
+                timings.pop(key, None)
+                timings[key] = (label, runtime, row_precision, timing)
+    rows = [row for key, row in timings.items() if key[0] == trained.signature]
+    if not rows:
         return
-    if exported is None and any(backend in COMPUTE_UNITS for backend in backends):
-        st.info("Convert to Core ML to include the Neural Engine benchmark.")
-        backends = tuple(backend for backend in backends if backend not in COMPUTE_UNITS)
-        if not backends:
-            return
-    key = (trained.signature, precision, backends)
-    benchmarks = st.session_state.setdefault("coreml_benchmarks", {})
-    if st.button("Measure on-device inference"):
-        try:
-            with st.spinner("Measuring batch-one inference..."):
-                benchmarks[key] = benchmark_export(
-                    exported, trained.model, trained.val_images[0], backends=backends
-                )
-        except Exception as exc:
-            st.error(f"Could not measure inference: {exc}")
-    if key in benchmarks:
-        timings = benchmarks[key]
-        table = {
-            "Device": [item.name for item in timings],
-            "Median ms": [
-                f"{item.median_ms:.3f}" if item.median_ms is not None else "Unavailable"
-                for item in timings
-            ],
-        }
-        if any(item.error for item in timings):
-            table["Error"] = [item.error or "" for item in timings]
-        st.table(table)
-        st.caption(
-            f"Batch 1, {WARMUP_RUNS} warmup runs, {MEASURE_RUNS} measured runs. "
-            f"Core ML uses the selected export precision ({precision}); PyTorch uses float32."
-            + (
-                " Core ML CPU_AND_NE permits both CPU and Neural Engine."
-                if "CPU_AND_NE" in backends
-                else ""
-            )
-        )
+    table = {
+        "Hardware": [label for label, _runtime, _precision, _timing in rows],
+        "Runtime": [runtime for _label, runtime, _precision, _timing in rows],
+        "Precision": [row_precision for _label, _runtime, row_precision, _timing in rows],
+        "Median ms": [
+            f"{timing.median_ms:.3f}" if timing.median_ms is not None else "Unavailable"
+            for *_rest, timing in rows
+        ],
+    }
+    if any(timing.error for *_rest, timing in rows):
+        table["Error"] = [timing.error or "" for *_rest, timing in rows]
+    st.table(table)
+    st.caption(
+        f"Batch 1, {WARMUP_RUNS} warmup runs, {MEASURE_RUNS} measured runs per row. "
+        "One device runs on PyTorch; a combination runs on Core ML, which may use the "
+        "selected units but chooses where each layer runs. More hardware is not always faster."
+    )
 
 
 def _cost(snapshot: LabSnapshot) -> Analysis:

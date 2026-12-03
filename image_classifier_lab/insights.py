@@ -30,11 +30,11 @@ def summarize_training(
         raise ValueError("history is empty.")
     if mode is LearningMode.TRANSFER:
         scope = (
-            "Transfer mode updated the new final layer and left the pretrained backbone "
+            "Pretrained mode updated the new final layer and left the ImageNet backbone "
             "where it was."
         )
     else:
-        scope = "Novel mode updated every layer, starting from random weights."
+        scope = "From Scratch mode updated every layer, starting from random weights."
     paragraphs = [
         (
             f"{scope} {trainable:,} of {total:,} parameters received gradients. "

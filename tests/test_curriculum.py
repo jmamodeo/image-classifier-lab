@@ -91,7 +91,7 @@ def test_exercises_name_one_or_two_settings_and_keep_the_rest() -> None:
     learning_keep = keep_sentence(("learning_rate",))
     assert "learning rate" not in learning_keep
     assert "batch size" in learning_keep
-    assert "Transfer" in learning_keep
+    assert "Pretrained" in learning_keep
     hardware_keep = keep_sentence(("batch_size", "device"))
     assert "batch size" not in hardware_keep
     assert "Training device" not in hardware_keep
@@ -120,7 +120,8 @@ def test_hardware_exercises_match_the_panel_and_measurements() -> None:
     assert precision[1].changed == ("precision",)
     assert "top-1 agreement" in precision[1].answer
     assert "median latency" in precision[1].look_for
-    assert "not proof" in all_units[1].answer
+    assert "Not necessarily" in all_units[1].answer
+    assert "CPU + Neural Engine + GPU" in all_units[1].instructions
     text = " ".join(paragraph for block in hardware.blocks for paragraph in block.paragraphs)
     assert all(word in text for word in ("CPU", "GPU", "Neural Engine", "Training", "Inference"))
 

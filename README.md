@@ -4,7 +4,7 @@
 
 A Streamlit lab for learning how an image classifier works, and how that work lands on the hardware that runs it. Eight lessons sit above the Image Classifier. Upload a few labeled images, or pick one of the built-in sets, then train a ResNet-18 and read the charts.
 
-Two modes share the images, the loss, and the learning rate. **Transfer** starts from ImageNet weights and trains a new final layer while the backbone stays frozen. **Novel** starts from random weights and trains every layer.
+Two modes share the images, the loss, and the learning rate. **Pretrained** starts from ImageNet weights and trains a new final layer while the backbone stays frozen. **From Scratch** starts from random weights and trains every layer.
 
 The **Hardware** sidebar lets you choose where to train, which inference backends to time, and the precision of the Core ML export. The training source offers built-in shapes, a small cached subset of the public CIFAR-10 dataset with airplane, automobile, and bird labels, or uploaded images.
 
@@ -12,18 +12,18 @@ The **Hardware** sidebar lets you choose where to train, which inference backend
 
 ## The curriculum
 
-The eight lessons are stacked vertically in numbered, collapsed containers. Expand any lesson to read it; several can stay open at once. A bar counts how many exercises have been marked done. Marking an exercise done is a checkbox, not a gate. The **Image Classifier** is always visible below the lessons, framed like a standalone app: choose a data source, check the class cards, train, read the results, try an image, and export to Core ML. Built-in shapes, built-in images, and uploads all fill the same class cards. A collapsed **Under the hood** section below the classifier holds the explanations: the parameter cards, the augmentation preview, notes on the last run, and recent runs. The settings stay in the sidebar the whole time.
+The eight lessons are stacked vertically in numbered, collapsed containers. Expand any lesson to read it; several can stay open at once. A bar counts how many exercises have been marked done. Marking an exercise done is a checkbox, not a gate. The **Image Classifier** is always visible below the lessons, framed like a standalone app: choose a data source, check the class cards, train, read the results, try an image, and export to Core ML. Built-in shapes, built-in images, and uploads all fill the same class cards. Uploads start with three classes; classes can be added or removed within the two-to-eight class limit. An always-visible **Run history** board below the classifier shares its card styling and holds recent results, timings, and notes on the last run. Learning-mode parameter counts are explained in Lessons 2 and 6.
 
 Each lesson states its objectives, explains the idea with a diagram or a count taken from this model, and ends with exercises. Each exercise names which settings to change, lists the ones to leave at their defaults, says what to look for, and hides a short check in a popover until you open it.
 
 | | Lesson | Exercise |
 | --- | --- | --- |
-| 1 | Images as numbers. Pixels, channels, the tensor shape, resize, and ImageNet normalization. | Choose Built-in shapes. Change nothing. Compare a training draw with the holdout picture. |
-| 2 | A neuron and a linear layer. Weights, bias, the dot product, and softmax. | Change only Learning mode, and compare the two parameter cards in Under the hood. |
+| 1 | Images as numbers. Pixels, channels, the tensor shape, resize, and ImageNet normalization. | Choose Built-in shapes. Inspect a pixel's original, scaled, and normalized values in the lesson. |
+| 2 | A neuron and a linear layer. Weights, bias, the dot product, and softmax. | Change only Learning mode, and compare the parameter counts in the lesson. |
 | 3 | Loss, gradients, and the learning rate. Cross-entropy, a step downhill, and what Adam rescales. | Train three times. Change only the learning rate: 0.0001, then 0.001, then 0.03. |
-| 4 | Convolutions, depth, and residual connections. Filters, feature maps, and where the parameters sit. | Train once in Transfer, then once in Novel, and look at the first-layer filters. |
+| 4 | Convolutions, depth, and residual connections. Filters, feature maps, and where the parameters sit. | Train once in Pretrained mode, then once in From Scratch mode, and look at the first-layer filters. |
 | 5 | Epochs, batches, and overfitting. The holdout, augmentation, and the seed. | Train once at 15 epochs. Then train at 5 epochs with augmentation off. |
-| 6 | Transfer learning and training from scratch. Frozen layers and BatchNorm statistics. | Train Transfer, then Novel, at the defaults. Read the trainable counts and the BatchNorm caption. |
+| 6 | Transfer learning and training from scratch. Frozen layers and BatchNorm statistics. | Train in Pretrained mode, then in From Scratch mode, at the defaults. Read the trainable counts and the BatchNorm caption. |
 | 7 | Accuracy, confusion, and confidence. What the percent beside a prediction is. | Read the confusion matrix of a default run. |
 | 8 | Arithmetic, memory, and the device. Multiply-adds, memory, on-device inference, and measurements from your own machine. | Compare CPU and GPU training across batch sizes. Compare export precisions and test the available inference devices, including Neural Engine where supported. |
 
@@ -35,11 +35,11 @@ The diagrams are drawn in the app. A few of them are labeled as sketches: the on
 
 ## What a run looks like
 
-Built-in drawings, eight per class. The parameter cards in **Under the hood** count trainable parameters before any training starts. For three classes that is 1,539 in transfer mode and all 11,178,051 in novel mode.
+Built-in drawings, eight per class. Lessons 2 and 6 count trainable parameters before any training starts. For three classes that is 1,539 in Pretrained mode and all 11,178,051 in From Scratch mode.
 
 ![Built-in circles, squares, and triangles, the parameter cards, and four augmented draws of a training square beside the validation square.](docs/augmentation.png)
 
-Train and validation share both axes. On a five-epoch transfer run at the defaults, the mean loss fell on both sets. The page reports the finals; this chart's run ended at training loss 0.223 and validation loss 0.258.
+Train and validation share both axes. On a five-epoch Pretrained run at the defaults, the mean loss fell on both sets. The page reports the finals; this chart's run ended at training loss 0.223 and validation loss 0.258.
 
 ![Mean loss and accuracy for five epochs of transfer training on the built-in shapes.](docs/curves.png)
 
@@ -59,13 +59,13 @@ After training, choose export precision in the **Hardware** sidebar, then conver
 
 ![The export step on macOS: the export precision set in Hardware, the float32 package size, and its agreement with PyTorch on the six validation images.](docs/export.png)
 
-The chart screenshots above are a default run: transfer mode, CPU, Adam at learning rate 0.001, batch size 4, 5 epochs, 20% holdout, seed 0, shuffle and augmentation on.
+The chart screenshots above are a default run: Pretrained mode, CPU, Adam at learning rate 0.001, batch size 4, 5 epochs, 20% holdout, seed 0, shuffle and augmentation on.
 
 ## Hardware controls and measurements
 
-The **Hardware** sidebar has **Training**, **Inference**, and **Precision** controls. Training always uses float32 on CPU, CUDA, or Metal (MPS); “Try an image” uses the device that trained the model. Unavailable choices are disabled. The Neural Engine option appears below CPU and requires CPU to be selected and Core ML to be available.
+The **Hardware** sidebar has **Training**, **Inference**, and **Precision** controls. Training always uses float32 on CPU, CUDA, or Metal (MPS); “Try an image” uses the device that trained the model. Unavailable choices are disabled.
 
-All available inference devices start checked. Lesson 8 measures the checked devices on the same image: CPU and GPU use float32 PyTorch, while Neural Engine uses Core ML's CPU_AND_NE setting, which may also run layers on CPU. Export a package to include Neural Engine; CPU and GPU can be timed without one. Switch precision and export again to compare size, median latency, top-1 agreement, and the largest probability difference against float32 PyTorch.
+The checked Inference hardware is one configuration. CPU or GPU alone runs on float32 PyTorch, as in training. Combinations run on Core ML at the export precision: CPU + GPU uses CPU_AND_GPU, CPU + Neural Engine uses CPU_AND_NE, and all three use ALL. Neural Engine requires CPU, Apple silicon, and Core ML. Core ML chooses where each layer runs, so a combination may not be faster. Without Core ML, Inference is a CPU/GPU choice like Training. Inference starts on CPU. Each measurement in Lesson 8 adds a row for the selected configuration, so you can compare them; export a package first to measure a Core ML combination. Switch precision and export again to compare size, median latency, top-1 agreement, and the largest probability difference against float32 PyTorch.
 
 The counts are computed from this ResNet-18 at the class count and batch size in the sidebar. A multiply-add is one multiplication of a weight by an input, added into a total, inside a convolution or a linear layer. Bias, BatchNorm, ReLU, and pooling are left out of the count. FLOPs, on this page, are twice the multiply-adds. A training step also runs a backward pass, which is not in that number.
 
@@ -73,7 +73,7 @@ Memory is split into parts: parameter bytes, gradient bytes for the trainable pa
 
 Images per second come from the run: training images scored, divided by the time spent in the training pass, including loading the images and the optimizer step. Validation time is reported separately. When the run used CUDA, the page also reports the allocator's peak. CPU and Metal GPU (MPS) runs do not invent a peak.
 
-The sentence in the screenshot below is the count for batch 4, 3 classes (the built-in shapes), Transfer. Change the class count or the batch size in the sidebar and the page recomputes.
+The sentence in the screenshot below is the count for batch 4, 3 classes (the built-in shapes), Pretrained mode. Change the class count or the batch size in the sidebar and the page recomputes.
 
 ![The hardware lesson with the Hardware sidebar: multiply-adds for one forward pass, and the memory parts for that model and batch.](docs/hardware.png)
 
@@ -93,16 +93,16 @@ Training seconds per epoch on the built-in shapes (median of 3 epochs; 64 images
 
 | Mode | Training images | Batch | CPU s/epoch | Metal (MPS) s/epoch |
 | --- | --- | --- | --- | --- |
-| Transfer | 18 | 4 | 0.314 | 0.149 |
-| Transfer | 153 | 4 | 2.386 | 1.146 |
-| Transfer | 153 | 16 | 2.158 | 0.486 |
-| Transfer | 153 | 64 | 1.669 | 0.340 |
-| Novel | 18 | 4 | 0.708 | 0.614 |
-| Novel | 153 | 4 | 6.069 | 4.949 |
-| Novel | 153 | 16 | 4.296 | 1.719 |
-| Novel | 153 | 64 | 3.431 | 1.421 |
+| Pretrained | 18 | 4 | 0.314 | 0.149 |
+| Pretrained | 153 | 4 | 2.386 | 1.146 |
+| Pretrained | 153 | 16 | 2.158 | 0.486 |
+| Pretrained | 153 | 64 | 1.669 | 0.340 |
+| From Scratch | 18 | 4 | 0.708 | 0.614 |
+| From Scratch | 153 | 4 | 6.069 | 4.949 |
+| From Scratch | 153 | 16 | 4.296 | 1.719 |
+| From Scratch | 153 | 64 | 3.431 | 1.421 |
 
-The first Novel epoch on Metal with 18 images took 24.215 s against 0.612 s and 0.614 s for the next two, so the first epoch on a GPU can include one-time setup. The first epochs of the larger Metal runs were also slower than the later ones in some rows (for example Novel, batch 16: 6.786 s, then 1.712 s and 1.719 s).
+The first From Scratch epoch on Metal with 18 images took 24.215 s against 0.612 s and 0.614 s for the next two, so the first epoch on a GPU can include one-time setup. The first epochs of the larger Metal runs were also slower than the later ones in some rows (for example From Scratch, batch 16: 6.786 s, then 1.712 s and 1.719 s).
 
 Batch-one inference, median of 10 runs after 3 warmup runs, repeated 3 times (the range across the repeats). PyTorch rows pool all 6 repeats because PyTorch stays in float32:
 
@@ -131,16 +131,16 @@ streamlit run main.py
 
 `requirements.txt` pins the versions the app was tested with. The CPU builds satisfy those pins, so the last install keeps them. With a GPU, skip the PyTorch line and `pip install -r requirements.txt` takes the default PyTorch wheel.
 
-The first transfer run downloads the ImageNet ResNet-18 weights, about 45 MB, from `download.pytorch.org`. Novel mode trains from random initialization and does not download weights.
+The first Pretrained run downloads the ImageNet ResNet-18 weights, about 45 MB, from `download.pytorch.org`. From Scratch mode trains from random initialization and does not download weights.
 
 ## How a run works
 
 1. Each class needs a label and at least two images, so one image can be held out and one can train. You can keep two to eight classes. The holdout is stratified: the same fraction of every class, at least one image each way. The seed chooses which images are held out.
 2. Images are resized to 224×224. A training image may then be flipped left-right (probability 0.5) and rotated by up to 15°. That draw happens when the image is loaded for a batch, so each epoch sees new tensors. Validation images are resized only. Both modes use ImageNet mean and standard deviation, so the comparison is about the weights.
-3. Transfer mode loads `ResNet18_Weights.IMAGENET1K_V1`, replaces the 1000-way layer with one for your classes, freezes the backbone, and leaves its BatchNorm layers in evaluation mode. The ImageNet running statistics stay fixed while the new layer trains. Novel mode builds the same ResNet-18 with `weights=None` and trains every parameter. The new final layer starts random in both modes.
+3. Pretrained mode loads `ResNet18_Weights.IMAGENET1K_V1`, replaces the 1000-way layer with one for your classes, freezes the backbone, and leaves its BatchNorm layers in evaluation mode. The ImageNet running statistics stay fixed while the new layer trains. From Scratch mode builds the same ResNet-18 with `weights=None` and trains every parameter. The new final layer starts random in both modes.
 4. Adam steps on the trainable parameters. The plotted loss is the mean cross-entropy per image: the sum of the per-image losses divided by the number of images scored.
-5. After each novel-mode epoch, BatchNorm's stored averages are recomputed from the training images. On a handful of images the default momentum would leave those averages near their initialization, and the validation loss would describe that mismatch. Transfer mode leaves the ImageNet statistics where they are.
-6. One figure shows training and validation loss, and training and validation accuracy. Under it, a confusion matrix and per-class accuracy on the holdout. A short note says whether the two losses moved together. A table keeps the last few runs, so a learning-rate sweep or a Transfer-versus-Novel pair can be compared after the charts move on.
+5. After each From Scratch epoch, BatchNorm's stored averages are recomputed from the training images. On a handful of images the default momentum would leave those averages near their initialization, and the validation loss would describe that mismatch. Pretrained mode leaves the ImageNet statistics where they are.
+6. One figure shows training and validation loss, and training and validation accuracy. Under it, a confusion matrix and per-class accuracy on the holdout. A short note says whether the two losses moved together. A table keeps the last few runs, so a learning-rate sweep or a Pretrained versus From Scratch pair can be compared after the charts move on.
 7. Prediction resizes and normalizes one image the same way as validation. The percent beside the label is that image's softmax share across your classes.
 
 The seed sets initialization, the holdout, the shuffle order, and the augmentation sequence. The same seed on a CPU repeats the run. GPU kernels can still differ by a small amount.
@@ -196,7 +196,7 @@ Tests build every model with `weights=None` and block the weight download, so th
 - A few images are enough to move the curves. The holdout is then only a handful of images, so validation accuracy jumps around. Read the shape of the curves, and treat a perfect confusion matrix on two images per class as a demonstration.
 - The percent beside a prediction is the softmax share across the classes you trained.
 - Augmentation is a horizontal flip and a rotation of at most 15°.
-- Transfer mode trains the new final layer. The ImageNet backbone, including its BatchNorm statistics, stays fixed. That is the contrast the page is built to show.
+- Pretrained mode trains the new final layer. The ImageNet backbone, including its BatchNorm statistics, stays fixed. That is the contrast the page is built to show.
 - The optimizer is Adam for a fixed number of epochs.
 - The example drawings differ in color and in outline, so a short run has an easy signal. They are a teaching set.
 - The hardware counts cover convolutions and linear layers. They are not a full-chip benchmark, and the forward-output total is not peak memory.

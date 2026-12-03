@@ -1,7 +1,7 @@
 """ResNet-18 construction for transfer learning and training from scratch.
 
-Transfer mode loads ImageNet weights, freezes the backbone, and replaces the
-final layer with a new trainable classifier. Novel mode keeps the same
+Pretrained mode loads ImageNet weights, freezes the backbone, and replaces the
+final layer with a new trainable classifier. From Scratch mode keeps the same
 architecture, leaves every parameter trainable, and starts from the library's
 random initialization. Tests pass ``weights=None`` so neither path downloads
 anything.
@@ -26,8 +26,8 @@ class LearningMode(Enum):
     @property
     def title(self) -> str:
         if self is LearningMode.TRANSFER:
-            return "Transfer"
-        return "Novel"
+            return "Pretrained"
+        return "From Scratch"
 
 
 class _AutoWeights:

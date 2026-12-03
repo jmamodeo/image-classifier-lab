@@ -55,9 +55,9 @@ def configure_tiny_run(app: AppTest, mode: LearningMode = LearningMode.NOVEL) ->
     by_label(app.sidebar.radio, "Training").set_value("cpu")
     by_label(app.sidebar.selectbox, "Learning mode").set_value(mode)
     by_label(app.sidebar.number_input, "Batch size").set_value(2)
-    by_label(app.sidebar.slider, "Epochs").set_value(1)
-    by_label(app.sidebar.slider, "Validation holdout (%)").set_value(50)
-    by_label(app.sidebar.number_input, "Seed").set_value(0)
+    by_label(app.sidebar.slider, "Training epochs").set_value(1)
+    by_label(app.sidebar.slider, "Validation split (%)").set_value(50)
+    by_label(app.sidebar.number_input, "Random seed").set_value(0)
     return app
 
 
@@ -89,6 +89,30 @@ def test_app_loads_on_the_upload_form() -> None:
     assert app.radio(key="source").value == "upload"
     assert train_button(app).disabled
     assert any("Add a label" in message for message in texts(app.info))
+    footer = next(text for text in texts(app.markdown) if 'class="ic-app-footer"' in text)
+    assert "Image Classifier Lab " in footer
+    assert "John Amodeo" not in footer
+    assert not any('class="ic-app-footer"' in text for text in texts(app.sidebar.markdown))
+    status = next(text for text in texts(app.markdown) if 'class="ic-statusbar"' in text)
+    assert "Waiting for training data" in status and "John Amodeo" not in status
+    mode = by_label(app.sidebar.selectbox, "Learning mode")
+    assert mode.options == ["Pretrained", "From Scratch"]
+    assert mode.proto.filter_mode == 3  # FILTER_MODE_NONE: a plain dropdown, no typing
+
+
+def test_training_options_keep_help_and_remain_editable() -> None:
+    app = new_app().run()
+    shuffle = by_label(app.sidebar.checkbox, "Shuffle training images")
+    augment = by_label(app.sidebar.checkbox, "Augment training images")
+    assert shuffle.help and augment.help
+    shuffle.uncheck()
+    augment.uncheck().run()
+    assert not app.exception
+    assert not by_label(app.sidebar.checkbox, "Shuffle training images").value
+    assert not by_label(app.sidebar.checkbox, "Augment training images").value
+    assert by_label(app.sidebar.number_input, "Batch size").help
+    assert by_label(app.sidebar.slider, "Training epochs").help
+    assert by_label(app.sidebar.number_input, "Random seed").help
 
 
 def test_source_options_include_public_labeled_images(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -137,9 +161,22 @@ def test_classifier_lab_is_emphasized_below_the_collapsed_lessons() -> None:
     assert len(lessons) == 8
     assert elements.index(lab_heading) > max(elements.index(lesson) for lesson in lessons)
     assert train_button(app) in elements[elements.index(lab_heading) :]
-    notes = by_label(app.expander, "Under the hood")
-    assert elements.index(notes) > elements.index(train_button(app))
+    history = next(item for item in app.header if item.value == "Run history")
+    assert elements.index(history) > elements.index(train_button(app))
+    assert all(item.label.startswith("Lesson ") for item in app.expander)
     assert all(not item.proto.expanded for item in app.expander)
+
+
+def test_upload_defaults_to_three_classes_without_removed_panels(small_examples: None) -> None:
+    app = new_app().run()
+    assert len(app.text_input) == 3
+    assert len(app.file_uploader) == 3
+    assert "**Class 3**" in texts(app.markdown)
+    assert not any("ic-mode-tile" in text for text in texts(app.sidebar.markdown))
+    app.radio(key="source").set_value("shapes").run()
+    assert "**Augmentation and the holdout**" not in texts(app.markdown)
+    assert "Run history" in texts(app.header)
+    assert not app.exception
 
 
 def test_training_renders_the_results(trained_app: AppTest) -> None:
@@ -157,16 +194,16 @@ def test_training_renders_the_results(trained_app: AppTest) -> None:
     assert class_table["Validation images"].sum() > 0
 
     run_table = next(t.value for t in app.table if "Val acc." in t.value.columns)
-    assert list(run_table["Mode"]) == ["Novel"]
+    assert list(run_table["Mode"]) == ["From Scratch"]
     assert list(run_table["Epochs"]) == [1]
     assert list(run_table["Batch"]) == [2]
     assert any(t.value.columns[0] == "Mode" and "Images/s" in t.value.columns for t in app.table)
 
     captions = texts(app.caption)
-    assert any(text.startswith("Novel ·") for text in captions)
+    assert any(text.startswith("From Scratch ·") for text in captions)
     assert any(text.startswith("Measured on CPU") for text in captions)
     assert any(text.startswith("Loss is the mean cross-entropy") for text in captions)
-    assert "**Recent runs**" in texts(app.markdown)
+    assert "Run history" in texts(app.header)
     assert {"Training curves", "Confusion matrix", "Per-class accuracy"} <= {
         tab.label for tab in app.tabs
     }
@@ -226,10 +263,10 @@ def test_prediction_reports_a_class_mismatch(
 
 
 def test_changed_settings_warn_that_the_results_are_stale(trained_app: AppTest) -> None:
-    seed = by_label(trained_app.sidebar.number_input, "Seed")
+    seed = by_label(trained_app.sidebar.number_input, "Random seed")
     seed.set_value(7).run()
     assert any("Showing the previous run" in message for message in texts(trained_app.warning))
-    by_label(trained_app.sidebar.number_input, "Seed").set_value(0).run()
+    by_label(trained_app.sidebar.number_input, "Random seed").set_value(0).run()
     assert not trained_app.warning
 
 
@@ -237,6 +274,10 @@ def test_upload_form_previews_images_and_enables_training() -> None:
     app = new_app().run()
     app.text_input(key="label_1").set_value("red")
     app.text_input(key="label_2").set_value("blue")
+    app.text_input(key="label_3").set_value("green")
+    app.file_uploader(key="files_3").set_value(
+        [("g1.png", png((30, 200, 30)), "image/png"), ("g2.png", png((20, 210, 20)), "image/png")]
+    )
     app.file_uploader(key="files_1").set_value(
         [("r1.png", png((200, 30, 30)), "image/png"), ("r2.png", png((210, 20, 20)), "image/png")]
     )
@@ -253,19 +294,22 @@ def test_upload_form_previews_images_and_enables_training() -> None:
     ).run()
     assert not app.error
     assert not train_button(app).disabled
-    assert "**Augmentation and the holdout**" in texts(app.markdown)
+    assert "**Augmentation and the holdout**" not in texts(app.markdown)
 
 
-def test_upload_form_without_augmentation_shows_the_plain_preview() -> None:
+def test_upload_form_without_augmentation_enables_training() -> None:
     app = new_app().run()
     by_label(app.sidebar.checkbox, "Augment training images").set_value(False)
     app.text_input(key="label_1").set_value("red")
     app.text_input(key="label_2").set_value("blue")
+    app.text_input(key="label_3").set_value("green")
     pair = [("1.png", png(), "image/png"), ("2.png", png((10, 10, 220)), "image/png")]
     app.file_uploader(key="files_1").set_value(pair)
     app.file_uploader(key="files_2").set_value(pair).run()
+    app.file_uploader(key="files_3").set_value(pair).run()
     assert not app.exception
-    assert any(text.startswith("Augmentation is off") for text in texts(app.caption))
+    assert not train_button(app).disabled
+    assert "**Augmentation and the holdout**" not in texts(app.markdown)
 
 
 def test_upload_form_rejects_an_unreadable_file() -> None:
@@ -279,9 +323,11 @@ def test_upload_form_rejects_an_unreadable_file() -> None:
 
 def test_upload_form_adds_and_removes_classes() -> None:
     app = new_app().run()
-    assert not any(button.label == "Remove" for button in app.button)
+    assert sum(button.label == "Remove" for button in app.button) == 3
     by_label(app.button, "Add class").click().run()
     assert not app.exception
+    assert sum(button.label == "Remove" for button in app.button) == 4
+    by_label(app.button, "Remove").click().run()
     assert sum(button.label == "Remove" for button in app.button) == 3
     by_label(app.button, "Remove").click().run()
     assert not any(button.label == "Remove" for button in app.button)
