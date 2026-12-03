@@ -184,7 +184,10 @@ def render_curriculum(snapshot: LabSnapshot) -> None:
     """Stack collapsed lessons above the separately rendered classifier lab."""
     _sync_exercise_done()
     st.subheader("Lessons")
-    st.caption("Expand any lesson to explore it. The Image Classifier is below.")
+    st.caption(
+        "Expand any lesson to read it. Its exercises name the sidebar settings to "
+        "change, and you try them in the Classifier below."
+    )
     completed = _exercise_done()
     done = len(completed & _EXERCISE_IDS)
     st.progress(done / len(_EXERCISE_IDS))
@@ -231,7 +234,7 @@ def _render_section(section: Section, snapshot: LabSnapshot) -> None:
     for exercise_id, exercise in section.exercise_items():
         _render_exercise(exercise, exercise_id)
     st.caption(
-        "Use the Image Classifier below the lessons to try this exercise. "
+        "Use the Classifier below the lessons to try this exercise. "
         "The settings stay in the sidebar."
     )
 
