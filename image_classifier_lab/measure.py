@@ -41,7 +41,7 @@ MEASURE_NOTES: tuple[str, ...] = (
     "The forward-output total adds the tensor each leaf layer returned on one forward "
     "pass. Those tensors are not all stored at the same instant, so the total is a "
     "parts list, not a peak-memory reading. The backward pass keeps extra tensors. "
-    "Transfer mode needs fewer of them, because the frozen backbone receives no "
+    "Pretrained mode needs fewer of them, because the frozen backbone receives no "
     "gradients.",
     "Parameter, gradient, and Adam bytes do not grow with the batch. Forward outputs "
     "do, one copy per image. Adam's two moment buffers are counted as float32, two "

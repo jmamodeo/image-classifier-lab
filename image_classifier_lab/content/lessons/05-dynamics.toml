@@ -43,7 +43,7 @@ paragraphs = [
     flattens or rises. The model is getting better at the images it trains on \
     and not at the ones it doesn't. The sketch shows that shape with invented \
     y-values, so you know what to look for. It is not a result from this app. \
-    More images, augmentation, fewer epochs, and Transfer mode, which leaves \
+    More images, augmentation, fewer epochs, and Pretrained mode, which leaves \
     fewer weights free, are the counters this lab actually has.""",
 ]
 visual = "overfit"
@@ -56,9 +56,7 @@ paragraphs = [
     probability {flip_percent} and rotated by up to {rotation_degrees} \
     degrees. The next epoch loads it again and draws a new flip and angle, so \
     the model does not see an identical tensor every pass. Validation images, \
-    and any picture you classify later, are only resized and normalized. The \
-    preview in Under the hood uses its own random numbers, so looking at it \
-    does not change the run.""",
+    and any picture you classify later, are only resized and normalized.""",
   """\
     The seed fixes the initial weights, which images are held out, the shuffle \
     order, and the augmentation sequence. The same seed on a CPU is meant to \
@@ -69,10 +67,10 @@ paragraphs = [
 [exercise]
 changed = ["epochs", "augment"]
 instructions = """\
-  Use the built-in shapes. First, change only Epochs to {comparison_epochs} \
-  and train. Then set Epochs back to {default_epochs}, turn Augment training \
+  Use the built-in shapes. First, change only Training epochs to {comparison_epochs} \
+  and train. Then set Training epochs back to {default_epochs}, turn Augment training \
   images off, and train again. Leave the learning rate, the batch size, the \
-  holdout, shuffle, the seed, and Transfer mode at their defaults."""
+  holdout, shuffle, the seed, and Pretrained mode at their defaults."""
 look_for = """\
   On the longer run, whether validation loss keeps moving with training loss \
   or peels away. On the second run, the preview has no extra draws: every \

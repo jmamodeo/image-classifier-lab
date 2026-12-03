@@ -78,7 +78,6 @@ def test_app_script_boots() -> None:
     assert "Welcome to Image Classifier Lab" in titles
     assert [item.label for item in app.expander] == [
         *(f"Lesson {section.number}: {section.title}" for section in SECTIONS),
-        "Under the hood",
     ]
     assert app.header[0].value == "Image Classifier"
     markdown = " ".join(getattr(item, "value", "") for item in app.markdown)

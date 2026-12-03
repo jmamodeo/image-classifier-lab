@@ -71,7 +71,7 @@ instructions = """\
   Choose Built-in shapes and train three times. Change only the learning rate: \
   first {lowest_learning_rate}, then {default_learning_rate}, then \
   {highest_learning_rate}. Between runs, put every other setting back to its \
-  default, including Transfer mode, {default_epochs} epochs, and seed \
+  default, including Pretrained mode, {default_epochs} epochs, and seed \
   {default_seed}. The recent-runs table keeps the last few results so you can \
   compare them after the next run replaces the charts."""
 look_for = """\
