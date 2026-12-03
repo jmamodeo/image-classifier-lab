@@ -89,12 +89,10 @@ def test_app_loads_on_the_upload_form() -> None:
     assert app.radio(key="source").value == "upload"
     assert train_button(app).disabled
     assert any("Add a label" in message for message in texts(app.info))
-    footer = next(text for text in texts(app.markdown) if 'class="ic-app-footer"' in text)
-    assert "Image Classifier Lab " in footer
-    assert "John Amodeo" not in footer
-    assert not any('class="ic-app-footer"' in text for text in texts(app.sidebar.markdown))
-    status = next(text for text in texts(app.markdown) if 'class="ic-statusbar"' in text)
-    assert "Waiting for training data" in status and "John Amodeo" not in status
+    assert not any('class="ic-app-footer"' in text for text in texts(app.markdown))
+    assert not any("ic-statusbar" in text or "ic-chip" in text for text in texts(app.markdown))
+    intro = app.caption[0].value.replace("\u00a0", " ")
+    assert "CC BY 4.0" in intro and "MIT" in intro and "John Amodeo" not in intro
     mode = by_label(app.sidebar.selectbox, "Learning mode")
     assert mode.options == ["Pretrained", "From Scratch"]
     assert mode.proto.filter_mode == 3  # FILTER_MODE_NONE: a plain dropdown, no typing
@@ -155,14 +153,24 @@ def test_classifier_lab_is_emphasized_below_the_collapsed_lessons() -> None:
     app = new_app().run()
     assert not app.exception
     elements = list(app.main)
-    lab_heading = app.header[0]
-    assert lab_heading.value == "Image Classifier"
+    headings = [
+        next(item for item in app.subheader if item.value == title)
+        for title in ("Lessons", "Classifier", "History")
+    ]
+    lesson_heading, lab_heading, history_heading = headings
+    for heading in headings:
+        description = elements[elements.index(heading) + 1]
+        assert description in app.caption
+        assert "CC BY" not in description.value and "MIT" not in description.value
+    assert not app.main.header
     lessons = [item for item in app.expander if item.label.startswith("Lesson ")]
     assert len(lessons) == 8
     assert elements.index(lab_heading) > max(elements.index(lesson) for lesson in lessons)
     assert train_button(app) in elements[elements.index(lab_heading) :]
-    history = next(item for item in app.header if item.value == "Run history")
-    assert elements.index(history) > elements.index(train_button(app))
+    assert elements.index(train_button(app)) < elements.index(history_heading)
+    empty = next(text for text in texts(app.markdown) if 'class="ic-history-empty"' in text)
+    assert "No runs yet" in empty
+    assert "settings, accuracy, and timing" in empty
     assert all(item.label.startswith("Lesson ") for item in app.expander)
     assert all(not item.proto.expanded for item in app.expander)
 
@@ -175,13 +183,14 @@ def test_upload_defaults_to_three_classes_without_removed_panels(small_examples:
     assert not any("ic-mode-tile" in text for text in texts(app.sidebar.markdown))
     app.radio(key="source").set_value("shapes").run()
     assert "**Augmentation and the holdout**" not in texts(app.markdown)
-    assert "Run history" in texts(app.header)
+    assert "History" in texts(app.subheader)
     assert not app.exception
 
 
 def test_training_renders_the_results(trained_app: AppTest) -> None:
     app = trained_app
     assert not app.exception
+    assert not any('class="ic-history-empty"' in text for text in texts(app.markdown))
     assert "**How the run went**" in texts(app.markdown)
     assert not app.error
     assert not app.warning
@@ -203,7 +212,7 @@ def test_training_renders_the_results(trained_app: AppTest) -> None:
     assert any(text.startswith("From Scratch ·") for text in captions)
     assert any(text.startswith("Measured on CPU") for text in captions)
     assert any(text.startswith("Loss is the mean cross-entropy") for text in captions)
-    assert "Run history" in texts(app.header)
+    assert "History" in texts(app.subheader)
     assert {"Training curves", "Confusion matrix", "Per-class accuracy"} <= {
         tab.label for tab in app.tabs
     }

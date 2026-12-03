@@ -67,7 +67,7 @@ visual = "normalize"
 [exercise]
 changed = []
 instructions = """\
-  In the Image Classifier below, choose Built-in shapes. Leave every sidebar \
+  In the Classifier below, choose Built-in shapes. Leave every sidebar \
   setting where it is. In this lesson, move the Pixel in the 8×8 patch slider \
   and compare the original, scaled, and normalized values. You do not need to \
   press Train."""

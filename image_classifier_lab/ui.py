@@ -15,7 +15,6 @@ import torch
 from matplotlib.figure import Figure
 from PIL import Image, ImageOps
 
-from image_classifier_lab import __version__
 from image_classifier_lab.coreml import Export, Precision, export_model
 from image_classifier_lab.data import (
     MAX_CLASSES,
@@ -44,6 +43,7 @@ from image_classifier_lab.lesson_ui import (
     render_curriculum,
     render_run_log,
     render_verification,
+    run_log,
 )
 from image_classifier_lab.measure import format_bytes, make_run_record, summarize_timing
 from image_classifier_lab.model import LearningMode
@@ -127,13 +127,11 @@ class Artifact:
 
 APP_TITLE = "Lessons in AI from an Image Classifier"
 WELCOME_TITLE = "Welcome to Image Classifier Lab"
-_APP_ICON = (
-    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' "
-    "fill='none' stroke='white' stroke-width='2' stroke-linecap='round' "
-    "stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='3'/%3E"
-    "%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-5-5L5 21'/%3E%3C/svg%3E"
+# A class card's header row: its Remove button sits in a column sized to fit the label.
+_CARD_HEADER = (
+    '[class*="st-key-class_card_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-remove_"])'
 )
-# The classifier is drawn as an app window: keyed containers get an ``st-key-`` class.
+# The classifier and history are drawn as cards: keyed containers get an ``st-key-`` class.
 _STYLES = f"""
 <style>
 h1#welcome-to-image-classifier-lab {{
@@ -186,47 +184,6 @@ h1#welcome-to-image-classifier-lab {{
     border-radius: 14px;
     box-shadow: 0 1px 2px rgba(23, 32, 42, 0.05), 0 22px 48px -22px rgba(23, 32, 42, 0.35);
 }}
-.st-key-app-titlebar,
-.st-key-history-titlebar {{
-    padding: 0.7rem 1.25rem;
-    border-radius: 13px 13px 0 0;
-    background: linear-gradient(120deg, #10273d 0%, #1f4e79 62%, #2f6ea5 100%);
-}}
-.st-key-app-titlebar h2,
-.st-key-history-titlebar h2 {{
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-    margin: 0;
-    padding: 0;
-    color: #ffffff;
-    font-size: 1.1rem;
-    font-weight: 600;
-    letter-spacing: 0.01em;
-}}
-.st-key-app-titlebar h2::before,
-.st-key-history-titlebar h2::before {{
-    content: "";
-    flex: none;
-    width: 1.9rem;
-    height: 1.9rem;
-    border-radius: 0.55rem;
-    background: rgba(255, 255, 255, 0.14) url("{_APP_ICON}") center / 1.15rem no-repeat;
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
-}}
-.ic-chip {{
-    display: flex;
-    justify-content: flex-end;
-}}
-.ic-chip span {{
-    padding: 0.2rem 0.7rem;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.13);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
-    color: #e6eef6;
-    font-size: 0.78rem;
-    white-space: nowrap;
-}}
 .st-key-app-toolbar,
 .st-key-app-data,
 .st-key-app-train,
@@ -242,22 +199,47 @@ h1#welcome-to-image-classifier-lab {{
     padding-top: 0.8rem;
     padding-bottom: 0.8rem;
     border-top: none;
+    border-radius: 13px 13px 0 0;
     background: rgba(23, 32, 42, 0.03);
 }}
-.st-key-app-statusbar {{
-    padding: 0.45rem 1.25rem;
-    border-top: 1px solid rgba(23, 32, 42, 0.09);
-    border-radius: 0 0 13px 13px;
-    background: rgba(23, 32, 42, 0.04);
-}}
-/* Streamlit pulls markdown up 1rem to absorb a paragraph margin these bands don't have. */
-.st-key-app-titlebar [data-testid="stMarkdownContainer"],
-.st-key-history-titlebar [data-testid="stMarkdownContainer"],
-.st-key-app-statusbar [data-testid="stMarkdownContainer"] {{
-    margin-bottom: 0;
+.st-key-history-records {{
+    border-top: none;
 }}
 .st-key-run-history [data-testid="stTable"] {{
     overflow-x: auto;
+}}
+.ic-history-empty {{
+    min-height: 12rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55rem;
+    text-align: center;
+}}
+.ic-history-empty-icon {{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 3.25rem;
+    height: 3.25rem;
+    border-radius: 1rem;
+    background: #eaf1f8;
+    color: #3a6b96;
+}}
+.ic-history-empty-icon svg {{
+    width: 1.65rem;
+    height: 1.65rem;
+}}
+.ic-history-empty-title {{
+    color: #253e53;
+    font-weight: 600;
+}}
+.ic-history-empty-description {{
+    max-width: 24rem;
+    color: #667787;
+    font-size: 0.875rem;
+    line-height: 1.5;
 }}
 .ic-head {{
     display: flex;
@@ -275,39 +257,6 @@ h1#welcome-to-image-classifier-lab {{
 .ic-meta {{
     font-size: 0.8rem;
     opacity: 0.62;
-}}
-.ic-statusbar {{
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 0.25rem 1rem;
-    font-size: 0.76rem;
-    opacity: 0.78;
-}}
-.ic-app-footer {{
-    margin-top: 1.5rem;
-    padding: 0.4rem 1rem;
-    border-top: 1px solid rgba(23, 32, 42, 0.14);
-    background: #f7f9fb;
-    color: #536171;
-    text-align: center;
-    font-size: 0.76rem;
-    line-height: 1.4;
-}}
-.ic-status::before {{
-    content: "";
-    display: inline-block;
-    width: 0.5rem;
-    height: 0.5rem;
-    margin-right: 0.4rem;
-    border-radius: 50%;
-    background: #9aa5b1;
-}}
-.ic-status-ready::before {{
-    background: #2f9e44;
-}}
-.ic-status-stale::before {{
-    background: #e8590c;
 }}
 .ic-empty {{
     display: flex;
@@ -368,13 +317,18 @@ h1#welcome-to-image-classifier-lab {{
 }}
 /* A proportional column squeezes the train button's label; give it a fixed width instead. */
 @media (min-width: 641px) {{
-    .st-key-app-train [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:first-child {{
+    .st-key-app-train [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:first-child,
+    {_CARD_HEADER} > [data-testid="stColumn"]:first-child {{
         flex: 1 1 0;
         min-width: 0;
     }}
     .st-key-app-train [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {{
         flex: 0 0 9.5rem;
         width: 9.5rem;
+    }}
+    {_CARD_HEADER} > [data-testid="stColumn"]:last-child {{
+        flex: 0 0 auto;
+        width: auto;
     }}
 }}
 .st-key-prediction-result strong {{
@@ -416,29 +370,23 @@ def main() -> None:
     st.markdown(_STYLES, unsafe_allow_html=True)
     st.title(WELCOME_TITLE)
     st.caption(
-        "Eight expandable lessons on how this image classifier learns, followed by "
-        "the Image Classifier itself. The exercises name the settings "
-        "to change. Pretrained mode starts from ImageNet and trains a new final layer. "
-        "From Scratch mode trains every layer from random weights."
+        "Learn how an image classifier works in eight short lessons (CC\u00a0BY\u00a04.0), "
+        "then train, test, and export one of your own (MIT)."
     )
     lesson_slot = st.container()
     snapshot = _render_workspace(settings)
     with lesson_slot:
         render_curriculum(snapshot)
-    st.markdown(
-        '<footer class="ic-app-footer">'
-        f"Image Classifier Lab {html.escape(__version__)} · "
-        "MIT (code) · CC BY 4.0 (lessons)"
-        "</footer>",
-        unsafe_allow_html=True,
-    )
 
 
 def _render_workspace(settings: Settings) -> LabSnapshot:
-    """The classifier, framed as an app window, with its teaching notes below the frame."""
-    st.markdown('<div id="training-lab"></div>', unsafe_allow_html=True)
+    """The classifier, framed as a card, with the run history card below it."""
+    st.subheader("Classifier")
+    st.caption(
+        "Pick training images, then train ResNet-18 with the sidebar settings. "
+        "Results, a test image, and Core ML export appear after training."
+    )
     with st.container(key="classifier-app"):
-        _render_titlebar(settings)
         with _section("app-toolbar"):
             source = _source_picker()
         with _section("app-data"):
@@ -484,8 +432,6 @@ def _render_workspace(settings: Settings) -> LabSnapshot:
                 _render_prediction(trained)
             with _section("app-export"):
                 _render_export(trained, settings.precision, settings.coreml_reason)
-        with _section("app-statusbar"):
-            _render_statusbar(split, trained, signature)
 
     _render_run_history(trained)
     return LabSnapshot(
@@ -510,18 +456,6 @@ def _section(key: str) -> Iterator[None]:
     sits in an inner block, which Streamlit sizes to fit inside that padding."""
     with st.container(key=key), st.container():
         yield
-
-
-def _render_titlebar(settings: Settings) -> None:
-    with _section("app-titlebar"):
-        name, chip = st.columns((3, 2), vertical_alignment="center")
-        with name:
-            st.header("Image Classifier", anchor=False)
-        details = f"ResNet-18 · {settings.mode.title} · {settings.device_label}"
-        chip.markdown(
-            f'<div class="ic-chip"><span>{html.escape(details)}</span></div>',
-            unsafe_allow_html=True,
-        )
 
 
 def _section_head(label: str, meta: str = "") -> str:
@@ -583,34 +517,31 @@ def _render_train_status(
         )
 
 
-def _render_statusbar(
-    split: SplitData | None,
-    trained: Artifact | None,
-    signature: tuple[object, ...] | None,
-) -> None:
-    if trained is not None and signature == trained.signature:
-        accuracy = trained.result.history[-1].val_accuracy
-        state, tone = f"Trained · {accuracy:.0%} validation accuracy", "ready"
-    elif trained is not None:
-        state, tone = "Settings changed · train again", "stale"
-    elif split is not None:
-        state, tone = "Ready to train", "ready"
-    else:
-        state, tone = "Waiting for training data", "idle"
-    st.markdown(
-        '<div class="ic-statusbar">'
-        f'<span class="ic-status ic-status-{tone}">{html.escape(state)}</span></div>',
-        unsafe_allow_html=True,
-    )
-
-
 def _render_run_history(trained: Artifact | None) -> None:
-    """An always-visible history board with run measurements."""
+    """An always-visible history card with run measurements."""
+    st.subheader("History")
+    st.caption(
+        "Your recent runs from this session, side by side, to compare how settings "
+        "change accuracy and speed."
+    )
     with st.container(key="run-history"):
-        with _section("history-titlebar"):
-            st.header("Run history", anchor=False)
         with _section("history-records"):
-            render_run_log()
+            if run_log():
+                render_run_log()
+            else:
+                st.markdown(
+                    '<div class="ic-history-empty">'
+                    '<div class="ic-history-empty-icon" aria-hidden="true">'
+                    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                    'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
+                    '<circle cx="12" cy="12" r="9"></circle>'
+                    '<path d="M12 7v5l3 2"></path></svg></div>'
+                    '<div class="ic-history-empty-title">No runs yet</div>'
+                    '<div class="ic-history-empty-description">'
+                    "Each model you train appears here with its settings, accuracy, "
+                    "and timing.</div></div>",
+                    unsafe_allow_html=True,
+                )
         if trained is not None:
             with _section("history-details"):
                 _render_run_notes(trained)

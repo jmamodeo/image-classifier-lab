@@ -79,7 +79,7 @@ def test_app_script_boots() -> None:
     assert [item.label for item in app.expander] == [
         *(f"Lesson {section.number}: {section.title}" for section in SECTIONS),
     ]
-    assert app.header[0].value == "Image Classifier"
+    assert "Classifier" in [item.value for item in app.subheader]
     markdown = " ".join(getattr(item, "value", "") for item in app.markdown)
     assert "Learning objectives" in markdown
     batch = next(item for item in app.sidebar.number_input if "Batch" in item.label)
