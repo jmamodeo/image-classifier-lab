@@ -50,7 +50,7 @@ def test_flat_validation_is_not_called_a_win() -> None:
 def test_failure_to_improve_training_loss_is_stated() -> None:
     text = _text(_history((0.7, 0.5, 0.7, 0.5), (0.72, 0.5, 0.71, 0.5)), LearningMode.TRANSFER)
     assert "did not fall" in text
-    assert "Transfer mode" in text
+    assert "Pretrained mode" in text
 
 
 def test_a_single_epoch_asks_for_another_pass() -> None:

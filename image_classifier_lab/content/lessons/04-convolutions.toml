@@ -66,14 +66,14 @@ visual = "stages"
 [exercise]
 changed = ["mode"]
 instructions = """\
-  Train the built-in shapes once in Transfer mode with every other setting at \
+  Train the built-in shapes once in Pretrained mode with every other setting at \
   its default. Come back to this section and look at the first-layer filters. \
-  Then change only Learning mode to Novel, train again, and look at the \
+  Then change only Learning mode to From Scratch, train again, and look at the \
   filters once more."""
 look_for = """\
-  In Transfer mode the first layer is the one that arrived with the ImageNet \
+  In Pretrained mode the first layer is the one that arrived with the ImageNet \
   weights, and this short run does not change it, because that layer is \
-  frozen. The filters have visible structure. In Novel mode the same layer \
+  frozen. The filters have visible structure. In From Scratch mode the same layer \
   started random and five epochs on these drawings do not turn it into clean \
   edge detectors. The parameter bars do not change with the mode. They \
   describe the shape of the network."""

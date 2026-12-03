@@ -1,25 +1,25 @@
 [transfer_learning]
 title = "Transfer learning and training from scratch"
 summary = """\
-  Transfer trains a new final layer on a frozen ImageNet backbone. Novel \
+  Pretrained trains a new final layer on a frozen ImageNet backbone. From Scratch \
   trains every layer from random weights."""
 body = [
   """\
-    Transfer mode starts from a ResNet-18 trained on ImageNet, a large set of \
+    Pretrained mode starts from a ResNet-18 trained on ImageNet, a large set of \
     everyday photographs. Those layers already respond to edges, colors, and \
     textures. The app replaces the last layer with a new one for your classes, \
-    freezes the rest, and trains only that new layer. The first transfer run \
+    freezes the rest, and trains only that new layer. The first Pretrained run \
     downloads the ImageNet weights, about 45 MB. The backbone's BatchNorm \
     statistics stay as they were on ImageNet; they do not drift while the last \
     layer trains.""",
   """\
-    Novel mode uses the same ResNet-18 shape with random weights, and every \
+    From Scratch mode uses the same ResNet-18 shape with random weights, and every \
     layer is allowed to learn from your images. The new final layer starts \
     random in both modes. What changes is the backbone: pretrained and frozen, \
-    or random and trainable. The two parameter cards in Under the hood, below \
-    the classifier, count the parameters either way.""",
+    or random and trainable. Lesson 6 compares the trainable parameter counts \
+    for both modes.""",
   """\
-    On a small novel-mode set, BatchNorm's stored averages are refreshed from \
+    On a small From Scratch set, BatchNorm's stored averages are refreshed from \
     the training images at the end of each epoch. Left on the default \
     momentum, those averages would still be near their initialization, and the \
     validation loss would describe that mismatch instead of the classifier.""",
@@ -107,9 +107,7 @@ body = [
     Each time a training image is loaded, it may be flipped left-right \
     ({flip_percent} of the time) and rotated up to {rotation_degrees} degrees. \
     The next epoch loads it again and draws a new flip and angle, so the model \
-    does not see an identical tensor every pass. The preview in Under the hood \
-    shows a few of those draws. It uses its own random generator, so looking at \
-    it does not change the run you are about to start. Validation images, and \
+    does not see an identical tensor every pass. Validation images, and \
     the image you classify later, are only resized and normalized.""",
 ]
 

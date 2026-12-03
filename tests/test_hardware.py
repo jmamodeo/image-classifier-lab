@@ -2,7 +2,11 @@
 
 import pytest
 
-from image_classifier_lab.hardware import NEURAL_ENGINE_REASON, detect_hardware
+from image_classifier_lab.hardware import (
+    NEURAL_ENGINE_REASON,
+    detect_hardware,
+    inference_configuration,
+)
 
 
 @pytest.mark.parametrize(
@@ -116,3 +120,21 @@ def test_default_macos_probes_use_reported_architecture_and_version(
     available = {option.key for option in hardware.inference if option.available}
     assert {"CPU_ONLY", "ALL"} <= available
     assert "CPU_AND_NE" not in available
+
+
+@pytest.mark.parametrize(
+    ("cpu", "neural_engine", "gpu", "expected"),
+    [
+        (True, False, None, "cpu"),
+        (False, False, "mps", "mps"),
+        (False, False, "cuda", "cuda"),
+        (True, False, "mps", "CPU_AND_GPU"),
+        (True, True, None, "CPU_AND_NE"),
+        (True, True, "mps", "ALL"),
+        (False, True, "mps", "mps"),
+        (False, True, None, None),
+        (False, False, None, None),
+    ],
+)
+def test_inference_configuration(cpu, neural_engine, gpu, expected) -> None:
+    assert inference_configuration(cpu=cpu, neural_engine=neural_engine, gpu=gpu) == expected

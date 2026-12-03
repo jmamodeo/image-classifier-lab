@@ -90,3 +90,26 @@ def detect_hardware(
         ),
     )
     return Hardware(training, inference, apple_silicon)
+
+
+INFERENCE_LABELS = {
+    "cpu": "CPU",
+    "cuda": "GPU",
+    "mps": "GPU",
+    "CPU_AND_GPU": "CPU + GPU",
+    "CPU_AND_NE": "CPU + Neural Engine",
+    "ALL": "CPU + Neural Engine + GPU",
+}
+
+
+def inference_configuration(*, cpu: bool, neural_engine: bool, gpu: str | None) -> str | None:
+    """One backend for the checked hardware: PyTorch for one device, Core ML for a mix.
+
+    ``gpu`` is the PyTorch GPU key (``cuda`` or ``mps``) when GPU is checked. Core ML has
+    no Neural-Engine-only setting, so the Neural Engine counts only alongside CPU.
+    """
+    if cpu and neural_engine:
+        return "ALL" if gpu else "CPU_AND_NE"
+    if cpu:
+        return "CPU_AND_GPU" if gpu else "cpu"
+    return gpu

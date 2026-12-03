@@ -523,7 +523,7 @@ def plot_filter_tiles(tiles: torch.Tensor) -> Figure:
 
 @functools.lru_cache(maxsize=1)
 def novel_conv1_weight() -> torch.Tensor:
-    """First-layer filters from a seeded novel-mode ResNet, before any training.
+    """First-layer filters from a seeded From Scratch ResNet, before any training.
 
     The global RNG is restored. The tensor is cached and must not be modified.
     """

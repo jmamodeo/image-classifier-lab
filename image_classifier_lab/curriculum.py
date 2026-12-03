@@ -91,13 +91,13 @@ def default_phrases() -> tuple[tuple[str, str], ...]:
     rate = f"{DEFAULT_LEARNING_RATE:.4g}"
     return (
         ("device", "Training device on CPU"),
-        ("inference_backends", "all available inference backends checked"),
+        ("inference_backends", "Inference on CPU"),
         ("precision", "export precision on float32"),
-        ("mode", "Learning mode on Transfer"),
+        ("mode", "Learning mode on Pretrained"),
         ("learning_rate", f"learning rate at {rate}"),
         ("batch_size", f"batch size at {DEFAULT_BATCH_SIZE}"),
         ("epochs", f"epochs at {DEFAULT_EPOCHS}"),
-        ("val_percent", f"validation holdout at {DEFAULT_VAL_PERCENT}%"),
+        ("val_percent", f"validation split at {DEFAULT_VAL_PERCENT}%"),
         ("shuffle", "shuffle on"),
         ("augment", "augmentation on"),
         ("seed", f"seed at {DEFAULT_SEED}"),

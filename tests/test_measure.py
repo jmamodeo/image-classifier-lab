@@ -139,7 +139,7 @@ def test_timing_summary_uses_the_training_pass_only() -> None:
     result = TrainResult(history, ((1, 0), (0, 1)), (1.0, 1.0), 4, 8)
     record = make_run_record(
         result,
-        mode="Transfer",
+        mode="Pretrained",
         learning_rate=0.001,
         batch_size=4,
         epochs=2,

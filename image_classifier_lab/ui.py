@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import inspect
 import urllib.error
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -22,13 +23,9 @@ from image_classifier_lab.data import (
     MIN_IMAGES_PER_CLASS,
     LabeledImages,
     SplitData,
-    augmentation_demo_index,
-    describe_split,
     fingerprint_groups,
     image_to_model_input,
     open_uploaded_file,
-    prepare_image,
-    preview_augmentations,
     split_dataset,
 )
 from image_classifier_lab.errors import DatasetError, TrainingError, UserFacingError
@@ -39,7 +36,7 @@ from image_classifier_lab.examples import (
     make_shape_dataset,
 )
 from image_classifier_lab.explanations import CONCEPTS
-from image_classifier_lab.hardware import NEURAL_ENGINE_REASON, detect_hardware
+from image_classifier_lab.hardware import detect_hardware, inference_configuration
 from image_classifier_lab.insights import summarize_training
 from image_classifier_lab.lesson_ui import (
     LabSnapshot,
@@ -49,7 +46,7 @@ from image_classifier_lab.lesson_ui import (
     render_verification,
 )
 from image_classifier_lab.measure import format_bytes, make_run_record, summarize_timing
-from image_classifier_lab.model import LearningMode, architecture_parameter_counts
+from image_classifier_lab.model import LearningMode
 from image_classifier_lab.plots import plot_confusion, plot_history, plot_probabilities
 from image_classifier_lab.training import (
     DEFAULT_AUGMENT,
@@ -70,7 +67,6 @@ from image_classifier_lab.training import (
     train_classifier,
 )
 
-PREVIEW_COUNT = 4
 THUMBNAIL_LIMIT = 10
 THUMBNAIL_PIXELS = 128
 THUMBNAIL_WIDTH = 60
@@ -84,7 +80,7 @@ SOURCE_LABELS = {
 }
 _DOWNLOAD_MESSAGE = (
     "Could not download the ImageNet weights for transfer mode. Check the network "
-    "connection, or switch to Novel mode, which starts from random weights and does "
+    "connection, or switch to From Scratch mode, which starts from random weights and does "
     "not download anything."
 )
 
@@ -103,7 +99,7 @@ class Settings:
     shuffle: bool
     augment: bool
     seed: int
-    inference_backends: tuple[str, ...]
+    inference_backend: str | None
     precision: Precision
     coreml_reason: str | None
 
@@ -151,12 +147,14 @@ h1#welcome-to-image-classifier-lab {{
     gap: 0.4rem;
 }}
 .st-key-hardware-backward [data-testid="stWidgetLabel"] p,
+.st-key-inference-device [data-testid="stWidgetLabel"] p,
 .st-key-hardware-precision [data-testid="stWidgetLabel"] p {{
     font-size: 1rem;
     font-weight: 600;
     line-height: 1.6;
 }}
-.st-key-hardware-backward [role="radiogroup"] {{
+.st-key-hardware-backward [role="radiogroup"],
+.st-key-inference-device [role="radiogroup"] {{
     min-height: 0;
 }}
 .st-key-hardware-forward,
@@ -164,22 +162,38 @@ h1#welcome-to-image-classifier-lab {{
     padding-top: 0.75rem;
     border-top: 1px solid rgba(23, 32, 42, 0.12);
 }}
-.st-key-hardware-training-gpu {{
+.st-key-hardware-training-gpu,
+.st-key-hardware-inference-gpu-unavailable {{
     margin-top: -0.4rem;
 }}
-.st-key-classifier-app {{
+.st-key-sidebar-training-options > [data-testid="stElementContainer"],
+.st-key-sidebar-training-options [data-testid="stCheckbox"],
+.st-key-sidebar-training-options [data-testid="stCheckbox"] > label {{
+    width: 100%;
+}}
+.st-key-sidebar-training-options [data-testid="stCheckbox"] [data-testid="stWidgetLabel"] {{
+    flex: 1;
+    min-width: 0;
+}}
+.st-key-sidebar-training-options [data-testid="stWidgetLabel"] > span:last-child {{
+    margin-left: auto;
+}}
+.st-key-classifier-app,
+.st-key-run-history {{
     gap: 0;
     margin-top: 0.75rem;
     border: 1px solid rgba(23, 32, 42, 0.14);
     border-radius: 14px;
     box-shadow: 0 1px 2px rgba(23, 32, 42, 0.05), 0 22px 48px -22px rgba(23, 32, 42, 0.35);
 }}
-.st-key-app-titlebar {{
+.st-key-app-titlebar,
+.st-key-history-titlebar {{
     padding: 0.7rem 1.25rem;
     border-radius: 13px 13px 0 0;
     background: linear-gradient(120deg, #10273d 0%, #1f4e79 62%, #2f6ea5 100%);
 }}
-.st-key-app-titlebar h2 {{
+.st-key-app-titlebar h2,
+.st-key-history-titlebar h2 {{
     display: flex;
     align-items: center;
     gap: 0.7rem;
@@ -190,7 +204,8 @@ h1#welcome-to-image-classifier-lab {{
     font-weight: 600;
     letter-spacing: 0.01em;
 }}
-.st-key-app-titlebar h2::before {{
+.st-key-app-titlebar h2::before,
+.st-key-history-titlebar h2::before {{
     content: "";
     flex: none;
     width: 1.9rem;
@@ -217,7 +232,9 @@ h1#welcome-to-image-classifier-lab {{
 .st-key-app-train,
 .st-key-app-results,
 .st-key-app-predict,
-.st-key-app-export {{
+.st-key-app-export,
+.st-key-history-records,
+.st-key-history-details {{
     padding: 1rem 1.25rem 1.15rem;
     border-top: 1px solid rgba(23, 32, 42, 0.09);
 }}
@@ -235,8 +252,12 @@ h1#welcome-to-image-classifier-lab {{
 }}
 /* Streamlit pulls markdown up 1rem to absorb a paragraph margin these bands don't have. */
 .st-key-app-titlebar [data-testid="stMarkdownContainer"],
+.st-key-history-titlebar [data-testid="stMarkdownContainer"],
 .st-key-app-statusbar [data-testid="stMarkdownContainer"] {{
     margin-bottom: 0;
+}}
+.st-key-run-history [data-testid="stTable"] {{
+    overflow-x: auto;
 }}
 .ic-head {{
     display: flex;
@@ -262,6 +283,16 @@ h1#welcome-to-image-classifier-lab {{
     gap: 0.25rem 1rem;
     font-size: 0.76rem;
     opacity: 0.78;
+}}
+.ic-app-footer {{
+    margin-top: 1.5rem;
+    padding: 0.4rem 1rem;
+    border-top: 1px solid rgba(23, 32, 42, 0.14);
+    background: #f7f9fb;
+    color: #536171;
+    text-align: center;
+    font-size: 0.76rem;
+    line-height: 1.4;
 }}
 .ic-status::before {{
     content: "";
@@ -387,13 +418,20 @@ def main() -> None:
     st.caption(
         "Eight expandable lessons on how this image classifier learns, followed by "
         "the Image Classifier itself. The exercises name the settings "
-        "to change. Transfer mode starts from ImageNet and trains a new final layer. "
-        "Novel mode trains every layer from random weights."
+        "to change. Pretrained mode starts from ImageNet and trains a new final layer. "
+        "From Scratch mode trains every layer from random weights."
     )
     lesson_slot = st.container()
     snapshot = _render_workspace(settings)
     with lesson_slot:
         render_curriculum(snapshot)
+    st.markdown(
+        '<footer class="ic-app-footer">'
+        f"Image Classifier Lab {html.escape(__version__)} · "
+        "MIT (code) · CC BY 4.0 (lessons)"
+        "</footer>",
+        unsafe_allow_html=True,
+    )
 
 
 def _render_workspace(settings: Settings) -> LabSnapshot:
@@ -449,7 +487,7 @@ def _render_workspace(settings: Settings) -> LabSnapshot:
         with _section("app-statusbar"):
             _render_statusbar(split, trained, signature)
 
-    _render_under_the_hood(settings, class_count, split, batch_note, trained)
+    _render_run_history(trained)
     return LabSnapshot(
         class_count=class_count,
         source=str(source),
@@ -461,7 +499,7 @@ def _render_workspace(settings: Settings) -> LabSnapshot:
         device=settings.device,
         signature=signature,
         trained=trained,
-        inference_backends=settings.inference_backends,
+        inference_backend=settings.inference_backend,
         precision=settings.precision,
     )
 
@@ -561,43 +599,32 @@ def _render_statusbar(
         state, tone = "Waiting for training data", "idle"
     st.markdown(
         '<div class="ic-statusbar">'
-        f"<span>{html.escape(APP_TITLE)} {html.escape(__version__)} · "
-        "John Amodeo · MIT (code) · CC BY 4.0 (lessons)</span>"
         f'<span class="ic-status ic-status-{tone}">{html.escape(state)}</span></div>',
         unsafe_allow_html=True,
     )
 
 
-def _render_under_the_hood(
-    settings: Settings,
-    class_count: int,
-    split: SplitData | None,
-    batch_note: str | None,
-    trained: Artifact | None,
-) -> None:
-    """Explanations and measurements behind the classifier, kept out of its frame."""
-    with st.expander("Under the hood"):
-        st.caption("What the classifier above is doing. The lessons point here.")
-        _render_mode_cards(class_count, settings.mode)
-        if split is not None:
-            _render_preview(split, settings)
-        if batch_note:
-            st.caption(batch_note)
+def _render_run_history(trained: Artifact | None) -> None:
+    """An always-visible history board with run measurements."""
+    with st.container(key="run-history"):
+        with _section("history-titlebar"):
+            st.header("Run history", anchor=False)
+        with _section("history-records"):
+            render_run_log()
         if trained is not None:
-            _render_run_notes(trained)
-            st.markdown("**Trying an image**")
-            st.caption(
-                "Resize and normalize only, the same path as validation. No flip and no "
-                "rotation. " + CONCEPTS["confidence"].summary
-            )
-        st.markdown("**Recent runs**")
-        render_run_log()
+            with _section("history-details"):
+                _render_run_notes(trained)
+                st.markdown("**Trying an image**")
+                st.caption(
+                    "Resize and normalize only, the same path as validation. No flip and no "
+                    "rotation. " + CONCEPTS["confidence"].summary
+                )
 
 
 def _ensure_state() -> None:
     if "class_ids" not in st.session_state:
-        st.session_state.class_ids = [1, 2]
-        st.session_state.next_class_id = 3
+        st.session_state.class_ids = [1, 2, 3]
+        st.session_state.next_class_id = 4
 
 
 def _slot_count(source: str) -> int:
@@ -609,11 +636,13 @@ def _slot_count(source: str) -> int:
 def _sidebar() -> Settings:
     concepts = CONCEPTS
     st.sidebar.header("Settings")
-    st.sidebar.caption("The lessons name which of these to move, and which to leave.")
+    st.sidebar.caption(
+        "Training changes apply on your next run; inference hardware controls "
+        "Lesson 8 measurements."
+    )
     hardware = detect_hardware()
     with st.sidebar.container(border=True, key="hardware-panel"):
         st.subheader("Hardware")
-        cpu = next(option for option in hardware.inference if option.key == "cpu")
         gpu = next(option for option in hardware.inference if option.key in {"cuda", "mps", "gpu"})
         neural_engine = next(option for option in hardware.inference if option.key == "CPU_AND_NE")
         devices = {"cpu": "CPU"}
@@ -635,41 +664,50 @@ def _sidebar() -> Settings:
                         label_visibility="collapsed",
                         key="training-gpu-unavailable",
                     )
-        backends = []
+        coreml_reason = next(
+            option.reason for option in hardware.inference if option.key == "CPU_ONLY"
+        )
         with st.container(key="hardware-forward"):
-            st.markdown("**Inference**")
-            cpu_selected = st.checkbox(
-                "CPU", value=cpu.available, disabled=not cpu.available, key="inference-cpu"
-            )
-            if cpu_selected and cpu.available:
-                backends.append(cpu.key)
-
-            neural_reasons = []
-            if not hardware.apple_silicon:
-                neural_reasons.append(NEURAL_ENGINE_REASON)
-            elif neural_engine.reason is not None:
-                neural_reasons.append(neural_engine.reason)
-            if not cpu_selected:
-                neural_reasons.append("Select CPU to enable Neural Engine.")
-            with st.container(key="hardware-inference-neural"):
-                neural_selected = st.checkbox(
-                    "Neural Engine",
-                    value=neural_engine.available,
-                    disabled=bool(neural_reasons),
-                    key=f"inference-{neural_engine.key}",
+            if coreml_reason is None:
+                st.markdown("**Inference**")
+                cpu_selected = st.checkbox("CPU", value=True, key="inference-cpu")
+                neural_available = hardware.apple_silicon and neural_engine.available
+                with st.container(key="hardware-inference-neural"):
+                    neural_selected = st.checkbox(
+                        "Neural Engine",
+                        value=False,
+                        disabled=not (neural_available and cpu_selected),
+                        key=f"inference-{neural_engine.key}",
+                    )
+                with st.container(key="hardware-inference-gpu"):
+                    gpu_selected = st.checkbox(
+                        "GPU",
+                        value=False,
+                        disabled=not gpu.available,
+                        key=f"inference-{gpu.key}",
+                    )
+                inference_backend = inference_configuration(
+                    cpu=cpu_selected,
+                    neural_engine=neural_selected and neural_available,
+                    gpu=gpu.key if gpu_selected and gpu.available else None,
                 )
-
-            with st.container(key="hardware-inference-gpu"):
-                checked = st.checkbox(
-                    "GPU",
-                    value=gpu.available,
-                    disabled=not gpu.available,
-                    key=f"inference-{gpu.key}",
+            else:
+                inference_backend = st.radio(
+                    "Inference",
+                    options=tuple(devices),
+                    format_func=devices.__getitem__,
+                    key="inference-device",
                 )
-            if checked and gpu.available:
-                backends.append(gpu.key)
-            if neural_selected and not neural_reasons:
-                backends.append(neural_engine.key)
+                if not gpu.available:
+                    with st.container(key="hardware-inference-gpu-unavailable"):
+                        st.radio(
+                            "GPU unavailable",
+                            options=("GPU",),
+                            index=None,
+                            disabled=True,
+                            label_visibility="collapsed",
+                            key="inference-gpu-unavailable",
+                        )
 
         with st.container(key="hardware-precision"):
             precision: Precision = st.radio(
@@ -677,13 +715,13 @@ def _sidebar() -> Settings:
                 options=("float32", "float16"),
                 key="coreml_precision",
             )
-    coreml_reason = next(option.reason for option in hardware.inference if option.key == "CPU_ONLY")
 
     mode = st.sidebar.selectbox(
         "Learning mode",
         options=[LearningMode.TRANSFER, LearningMode.NOVEL],
         format_func=_mode_label,
         help=concepts["transfer_learning"].summary,
+        **_PLAIN_DROPDOWN,
     )
     learning_rate = float(
         st.sidebar.select_slider(
@@ -694,7 +732,6 @@ def _sidebar() -> Settings:
             help=concepts["learning_rate"].summary,
         )
     )
-    st.sidebar.caption(f"Adam step size: {learning_rate:.4g}.")
     batch_size = int(
         st.sidebar.number_input(
             "Batch size",
@@ -707,7 +744,7 @@ def _sidebar() -> Settings:
     )
     epochs = int(
         st.sidebar.slider(
-            "Epochs",
+            "Training epochs",
             min_value=1,
             max_value=MAX_EPOCHS,
             value=DEFAULT_EPOCHS,
@@ -716,7 +753,7 @@ def _sidebar() -> Settings:
     )
     val_percent = int(
         st.sidebar.slider(
-            "Validation holdout (%)",
+            "Validation split (%)",
             min_value=10,
             max_value=50,
             value=DEFAULT_VAL_PERCENT,
@@ -724,24 +761,24 @@ def _sidebar() -> Settings:
             help=concepts["validation"].summary,
         )
     )
-    st.sidebar.caption(concepts["validation"].summary)
-    shuffle = bool(
-        st.sidebar.checkbox(
-            "Shuffle training images each epoch",
-            value=DEFAULT_SHUFFLE,
-            help=concepts["shuffle"].summary,
+    with st.sidebar.container(key="sidebar-training-options"):
+        shuffle = bool(
+            st.checkbox(
+                "Shuffle training images",
+                value=DEFAULT_SHUFFLE,
+                help=concepts["shuffle"].summary,
+            )
         )
-    )
-    augment = bool(
-        st.sidebar.checkbox(
-            "Augment training images",
-            value=DEFAULT_AUGMENT,
-            help=concepts["augmentation"].summary,
+        augment = bool(
+            st.checkbox(
+                "Augment training images",
+                value=DEFAULT_AUGMENT,
+                help=concepts["augmentation"].summary,
+            )
         )
-    )
     seed = int(
         st.sidebar.number_input(
-            "Seed",
+            "Random seed",
             min_value=0,
             max_value=1_000_000,
             value=DEFAULT_SEED,
@@ -760,16 +797,22 @@ def _sidebar() -> Settings:
         shuffle=shuffle,
         augment=augment,
         seed=seed,
-        inference_backends=tuple(backends),
+        inference_backend=inference_backend,
         precision=precision,
         coreml_reason=coreml_reason,
     )
 
 
+# Newer Streamlit can turn off typing in a selectbox; older versions lack the argument.
+_PLAIN_DROPDOWN = (
+    {"filter_mode": None} if "filter_mode" in inspect.signature(st.selectbox).parameters else {}
+)
+
+
 def _mode_label(mode: LearningMode) -> str:
     if mode is LearningMode.TRANSFER:
-        return "Transfer (pretrained backbone)"
-    return "Novel (from scratch)"
+        return "Pretrained"
+    return "From Scratch"
 
 
 def _render_training_data(source: str) -> list[LabeledImages] | None:
@@ -943,78 +986,6 @@ def _try_split(
         return None, ("error", str(exc))
 
 
-def _render_mode_cards(num_classes: int, selected: LearningMode) -> None:
-    st.markdown("**What this run will update**")
-    st.caption(
-        "Same images, loss, and learning rate either way. The difference is the starting "
-        "weights and which parameters can change."
-    )
-    blurbs = {
-        LearningMode.TRANSFER: "Final layer only. ImageNet backbone stays frozen.",
-        LearningMode.NOVEL: "Every layer. Weights start random.",
-    }
-    columns = st.columns(2)
-    for column, mode in zip(columns, (LearningMode.TRANSFER, LearningMode.NOVEL), strict=True):
-        trainable, total = architecture_parameter_counts(num_classes, mode.value)
-        with column, st.container(border=True):
-            marker = "This run" if mode is selected else "For comparison"
-            st.markdown(f"**{marker} · {mode.title}**")
-            st.caption(blurbs[mode])
-            st.metric("Trainable parameters", f"{trainable:,}")
-            st.caption(f"of {total:,} in this ResNet-18")
-
-
-def _render_preview(split: SplitData, settings: Settings) -> None:
-    st.markdown("**Augmentation and the holdout**")
-    st.caption(
-        f"{len(split.train_images)} training images · {len(split.val_images)} validation images. "
-        f"{describe_split(split)}."
-    )
-    subject = augmentation_demo_index(split.train_images)
-    train_name = split.class_names[split.train_labels[subject]]
-    prepared = prepare_image(split.train_images[subject])
-    val_index = next(
-        (
-            index
-            for index, label in enumerate(split.val_labels)
-            if label == split.train_labels[subject]
-        ),
-        0,
-    )
-    val_name = split.class_names[split.val_labels[val_index]]
-    validation = prepare_image(split.val_images[val_index])
-    if settings.augment:
-        views = preview_augmentations(split.train_images[subject], PREVIEW_COUNT, settings.seed)
-        st.caption(
-            "Each draw is a new left-right flip and a small rotation of one training image. "
-            "Training draws again every time that image is loaded, once per epoch. "
-            "Validation is resized only. The preview uses its own random numbers, so looking "
-            "at it does not change the run."
-        )
-        columns = st.columns(PREVIEW_COUNT + 2)
-        columns[0].image(_shrunk(prepared, 140), caption=f"Train · {train_name}")
-        for index, view in enumerate(views, start=1):
-            columns[index].image(_shrunk(view, 140), caption=f"Draw {index}")
-        columns[PREVIEW_COUNT + 1].image(
-            _shrunk(validation, 140), caption=f"Validation · {val_name}"
-        )
-        return
-    st.caption(
-        "Augmentation is off, so every epoch sees these resized pixels. "
-        "Validation is resized the same way."
-    )
-    left, right = st.columns(2)
-    left.image(_shrunk(prepared, 220), caption=f"Train · {train_name}")
-    right.image(_shrunk(validation, 220), caption=f"Validation · {val_name}")
-
-
-def _shrunk(image: Image.Image, width: int) -> Image.Image:
-    """A copy at most ``width`` wide. Without a fixed width, st.image fits it to its column."""
-    copy = image.copy()
-    copy.thumbnail((width, copy.height), Image.Resampling.LANCZOS)
-    return copy
-
-
 def _batch_note(split: SplitData, settings: Settings) -> str | None:
     try:
         plan = resolve_batching(len(split.train_images), settings.batch_size, batchnorm=True)
@@ -1105,7 +1076,8 @@ def _run_training(
 def _prepare_text(settings: Settings) -> str:
     if settings.mode is LearningMode.TRANSFER:
         return (
-            "Preparing ResNet-18. The first transfer run downloads about 45 MB of ImageNet weights."
+            "Preparing ResNet-18. The first Pretrained run downloads about 45 MB of ImageNet "
+            "weights."
         )
     return "Preparing ResNet-18 from random weights."
 
@@ -1200,13 +1172,13 @@ def _render_run_notes(artifact: Artifact) -> None:
         st.write(paragraph)
     if artifact.mode is LearningMode.NOVEL:
         st.caption(
-            "Novel mode refreshes BatchNorm statistics from the training images before "
+            "From Scratch mode refreshes BatchNorm statistics from the training images before "
             "scoring the holdout, so validation matches the normalization a new photo will "
             "see. Training accuracy is still measured batch by batch."
         )
     else:
         st.caption(
-            "Transfer mode keeps the backbone, including its BatchNorm statistics, fixed. "
+            "Pretrained mode keeps the backbone, including its BatchNorm statistics, fixed. "
             "Only the final layer changes."
         )
     st.caption(

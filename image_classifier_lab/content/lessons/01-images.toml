@@ -56,7 +56,7 @@ paragraphs = [
     deviation of ImageNet, the large set of photographs the pretrained weights \
     saw. The means are {imagenet_mean}. The standard deviations are \
     {imagenet_std}. Both modes use those same numbers, so a comparison of \
-    Transfer and Novel is about the weights, not about a different pixel \
+    Pretrained and From Scratch is about the weights, not about a different pixel \
     scale.""",
   """\
     Move the slider under the charts. It recomputes one pixel of the patch: \
@@ -68,14 +68,13 @@ visual = "normalize"
 changed = []
 instructions = """\
   In the Image Classifier below, choose Built-in shapes. Leave every sidebar \
-  setting where it is. Open Under the hood, below the classifier, and look at \
-  the row of pictures under Augmentation and the holdout. You do not need to \
+  setting where it is. In this lesson, move the Pixel in the 8×8 patch slider \
+  and compare the original, scaled, and normalized values. You do not need to \
   press Train."""
 look_for = """\
-  The training draws are the same drawing, flipped or slightly rotated. The \
-  validation picture is only resized. Both of them still go through the 0–1 \
-  scaling and the ImageNet normalization before the network sees them; the \
-  preview is showing you the pictures, not those numbers."""
+  Each pixel is scaled from 0–255 into 0–1, then normalized with the ImageNet \
+  mean and standard deviation. The normalized values can be negative. Training, \
+  validation, and prediction all use this scaling and normalization."""
 question = """\
   The validation image skips the flip and the rotation. What still happens to \
   its pixels before the network multiplies them, and why does prediction use \

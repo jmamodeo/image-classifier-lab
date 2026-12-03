@@ -394,7 +394,7 @@ def fit(
         if uses_batchnorm(model) and not freeze_bn:
             recalibrate_batchnorm(model, train_loader, device_t)
         # Snapshot before validation so a CUDA peak is the training side of the
-        # epoch (the update, plus novel-mode BatchNorm refresh), not the holdout.
+        # epoch (the update, plus From Scratch BatchNorm refresh), not the holdout.
         peak_memory = _peak_allocated(device_t)
         validated = _run_pass(
             model,
@@ -452,7 +452,7 @@ def train_classifier(
 ) -> tuple[nn.Module, TrainResult]:
     """Seed, build, and train. This is the path the app uses.
 
-    ``set_seed`` runs before the network is constructed so novel-mode
+    ``set_seed`` runs before the network is constructed so From Scratch
     initialization and the new final layer repeat. Augmentation and shuffle
     then use their own generators, also seeded with ``seed``.
     """
