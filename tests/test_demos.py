@@ -1,4 +1,4 @@
-"""Teaching arithmetic: pixels, a filter, softmax, and a one-number step."""
+"""Teaching arithmetic: pixels, a filter, softmax, a one-number step, and the eye."""
 
 from __future__ import annotations
 
@@ -9,6 +9,9 @@ from PIL import Image
 
 from image_classifier_lab.data import to_normalized_tensor
 from image_classifier_lab.demos import (
+    EYE_CORNEA_BULGE,
+    EYE_CORNEA_X,
+    EYE_SCENE_HALF,
     NEURON_BIAS,
     NEURON_INPUTS,
     NEURON_WEIGHTS,
@@ -24,6 +27,7 @@ from image_classifier_lab.demos import (
     interesting_crop,
     neuron,
     pixel_pipeline,
+    schematic_eye,
     softmax,
     toy_loss,
 )
@@ -106,3 +110,21 @@ def test_grayscale_rejects_a_tiny_grid() -> None:
         grayscale(Image.new("L", (8, 8)), 2)
     with pytest.raises(ValueError):
         softmax(())
+
+
+def test_schematic_eye_focuses_a_smaller_inverted_picture_on_the_retina() -> None:
+    eye = schematic_eye()
+    assert eye.image_half < 0
+    assert abs(eye.image_half) < EYE_SCENE_HALF
+    assert math.isclose(eye.center_x - eye.radius, EYE_CORNEA_X + EYE_CORNEA_BULGE)
+    assert math.isclose((eye.image_x - eye.center_x) ** 2 + eye.image_half**2, eye.radius**2)
+    ends: dict[float, set[float]] = {}
+    for ray in eye.rays:
+        start, end = ray.points[0], ray.points[-1]
+        assert end[0] == pytest.approx(eye.image_x)
+        assert math.copysign(1, end[1]) == -math.copysign(1, start[1])
+        ends.setdefault(start[1], set()).add(round(end[1], 9))
+        assert abs(ray.cornea_bend) > abs(ray.lens_bend) > 0
+        assert math.copysign(1, ray.cornea_bend) == math.copysign(1, ray.lens_bend)
+    assert set(ends) == {EYE_SCENE_HALF, -EYE_SCENE_HALF}
+    assert all(len(points) == 1 for points in ends.values())

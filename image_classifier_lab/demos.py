@@ -1,14 +1,16 @@
 """Small calculations the lessons show directly.
 
 A hand-built filter, a softmax, and a one-number gradient step live here so a
-lesson can show the arithmetic without pretending it is the ResNet. Nothing
-in this module reads a trained model or a finished run.
+lesson can show the arithmetic without pretending it is the ResNet. So do the
+ray paths through a schematic eye. Nothing in this module reads a trained
+model or a finished run.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from PIL import Image
 
@@ -262,3 +264,94 @@ def confusion_reading(
         lines.append("Nothing off the diagonal: every image was labeled correctly.")
     lines.append(f"Overall: {correct} of {total} ({correct / total:.0%}).")
     return tuple(lines)
+
+
+# A schematic eye, in diagram units. The cornea and the lens are traced as two
+# thin lenses in the paraxial approximation, so every ray from one point of the
+# scene meets at one point behind them. The cornea gets about three times the
+# lens's power because in a real eye the cornea does most of the focusing. The
+# distances are chosen to fit a figure; they are not measurements of an eye.
+EYE_SCENE_X = 0.4
+EYE_SCENE_HALF = 1.2
+EYE_CORNEA_X = 5.6
+EYE_CORNEA_RADIUS = 1.2
+EYE_LENS_X = 6.55
+EYE_CORNEA_POWER = 0.38
+EYE_LENS_POWER = 0.12
+EYE_RAY_HEIGHTS: tuple[float, ...] = (0.4, -0.4)
+# How far the cornea's front sits ahead of the rest of the eyeball.
+EYE_CORNEA_BULGE = 0.25
+
+
+@dataclass(frozen=True)
+class EyeRay:
+    """One ray: scene, cornea, lens, retina. Bends are in degrees."""
+
+    points: tuple[tuple[float, float], ...]
+    cornea_bend: float
+    lens_bend: float
+
+
+@dataclass(frozen=True)
+class SchematicEye:
+    """Where the eyeball sits so its back wall passes through the picture."""
+
+    center_x: float
+    radius: float
+    image_x: float
+    image_half: float
+    rays: tuple[EyeRay, ...]
+
+
+def _through_eye(height: float, slope: float) -> tuple[float, float, float, float]:
+    """Height at the cornea, slope after it, height at the lens, slope after it."""
+    at_cornea = height + (EYE_CORNEA_X - EYE_SCENE_X) * slope
+    after_cornea = slope - EYE_CORNEA_POWER * at_cornea
+    at_lens = at_cornea + (EYE_LENS_X - EYE_CORNEA_X) * after_cornea
+    after_lens = after_cornea - EYE_LENS_POWER * at_lens
+    return at_cornea, after_cornea, at_lens, after_lens
+
+
+def _cornea_front(height: float) -> float:
+    """The x of the cornea's curved front surface at one height."""
+    return EYE_CORNEA_X + EYE_CORNEA_RADIUS - math.sqrt(EYE_CORNEA_RADIUS**2 - height**2)
+
+
+def schematic_eye() -> SchematicEye:
+    """Trace rays from the top and bottom of the scene to where they meet."""
+    _, _, lens_per_slope, after_per_slope = _through_eye(0.0, 1.0)
+    _, _, lens_per_height, after_per_height = _through_eye(1.0, 0.0)
+    distance = -lens_per_slope / after_per_slope
+    magnification = lens_per_height + distance * after_per_height
+    image_x = EYE_LENS_X + distance
+    image_half = magnification * EYE_SCENE_HALF
+    front = EYE_CORNEA_X + EYE_CORNEA_BULGE
+    reach = image_x - front
+    radius = (reach**2 + image_half**2) / (2 * reach)
+    center_x = image_x - math.sqrt(radius**2 - image_half**2)
+    rays: list[EyeRay] = []
+    for start in (EYE_SCENE_HALF, -EYE_SCENE_HALF):
+        for target in EYE_RAY_HEIGHTS:
+            slope = (target - start) / (EYE_CORNEA_X - EYE_SCENE_X)
+            at_cornea, after_cornea, at_lens, after_lens = _through_eye(start, slope)
+            end = at_lens + distance * after_lens
+            first, second, third = (math.atan(value) for value in (slope, after_cornea, after_lens))
+            rays.append(
+                EyeRay(
+                    points=(
+                        (EYE_SCENE_X, start),
+                        (_cornea_front(at_cornea), at_cornea),
+                        (EYE_LENS_X, at_lens),
+                        (image_x, end),
+                    ),
+                    cornea_bend=math.degrees(second - first),
+                    lens_bend=math.degrees(third - second),
+                )
+            )
+    return SchematicEye(
+        center_x=center_x,
+        radius=radius,
+        image_x=image_x,
+        image_half=image_half,
+        rays=tuple(rays),
+    )
