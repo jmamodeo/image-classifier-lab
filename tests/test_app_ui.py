@@ -149,7 +149,7 @@ def test_built_in_shapes_fill_the_same_class_cards(small_examples: None) -> None
     assert "**Class 3**" in texts(app.markdown)
 
 
-def test_classifier_lab_is_emphasized_below_the_collapsed_lessons() -> None:
+def test_classifier_lab_is_emphasized_below_the_lesson_reader() -> None:
     app = new_app().run()
     assert not app.exception
     elements = list(app.main)
@@ -163,16 +163,15 @@ def test_classifier_lab_is_emphasized_below_the_collapsed_lessons() -> None:
         assert description in app.caption
         assert "CC BY" not in description.value and "MIT" not in description.value
     assert not app.main.header
-    lessons = [item for item in app.expander if item.label.startswith("Lesson ")]
-    assert len(lessons) == 8
-    assert elements.index(lab_heading) > max(elements.index(lesson) for lesson in lessons)
+    lesson = next(item for item in app.subheader if item.value.startswith("1 of 8"))
+    assert elements.index(lesson_heading) < elements.index(lesson) < elements.index(lab_heading)
+    assert len(app.button_group(key="lesson").options) == 8
     assert train_button(app) in elements[elements.index(lab_heading) :]
     assert elements.index(train_button(app)) < elements.index(history_heading)
     empty = next(text for text in texts(app.markdown) if 'class="ic-history-empty"' in text)
     assert "No runs yet" in empty
     assert "settings, accuracy, and timing" in empty
-    assert all(item.label.startswith("Lesson ") for item in app.expander)
-    assert all(not item.proto.expanded for item in app.expander)
+    assert not app.expander
 
 
 def test_upload_defaults_to_three_classes_without_removed_panels(small_examples: None) -> None:
@@ -224,7 +223,9 @@ def test_training_adds_loss_and_confusion_figures(
 ) -> None:
     fresh = new_app().run()
     configure_tiny_run(fresh).run()
-    assert len(images(trained_app)) - len(images(fresh)) == 3
+    # The loss and accuracy figure, and the confusion matrix. Both apps show Lesson 1,
+    # which draws the same figures with or without a run.
+    assert len(images(trained_app)) - len(images(fresh)) == 2
 
 
 def test_prediction_names_a_class_and_confidence(trained_app: AppTest) -> None:
