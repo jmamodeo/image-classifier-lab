@@ -139,6 +139,12 @@ h1#welcome-to-image-classifier-lab {{
     font-style: italic;
     font-weight: 700;
 }}
+.st-key-lesson-next,
+.st-key-lesson-next .stButton {{
+    display: flex;
+    justify-content: flex-end;
+    width: 100%;
+}}
 .st-key-hardware-backward,
 .st-key-hardware-forward,
 .st-key-hardware-precision {{

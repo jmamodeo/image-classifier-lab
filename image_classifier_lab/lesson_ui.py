@@ -8,6 +8,7 @@ from typing import Protocol
 
 import matplotlib.pyplot as plt
 import streamlit as st
+import streamlit.components.v1 as components
 import torch
 from matplotlib.figure import Figure
 from PIL import Image
@@ -22,6 +23,7 @@ from image_classifier_lab.coreml import (
     benchmark_export,
 )
 from image_classifier_lab.curriculum import (
+    SECTION_BY_KEY,
     SECTIONS,
     Block,
     Exercise,
@@ -95,6 +97,13 @@ from image_classifier_lab.plots import VAL_COLOR, plot_confusion
 from image_classifier_lab.training import TrainResult, resolve_batching
 
 DONE_KEY = "curriculum_done"
+# The lesson picker's widget key, and the page-address parameter that mirrors it.
+LESSON_KEY = "lesson"
+LESSON_PARAM = "lesson"
+SHOW_LESSON_KEY = "lesson-shown"
+LESSONS_ANCHOR = "lessons"
+_JUMP_KEY = "_lesson_jumps"
+_JUMPED_KEY = "_lesson_jumped"
 RUN_LOG_KEY = "run_log"
 _RUN_LIMIT = 8
 _EXERCISE_IDS = frozenset(key for section in SECTIONS for key, _ in section.exercise_items())
@@ -183,21 +192,128 @@ def render_run_log() -> None:
 
 
 def render_curriculum(snapshot: LabSnapshot) -> None:
-    """Stack collapsed lessons above the separately rendered classifier lab."""
+    """One lesson at a time, above the separately rendered classifier lab.
+
+    Only the chosen lesson runs, so its diagrams are the only ones drawn. The
+    choice lives in the page address too, so a refresh or a link keeps it.
+    """
     _sync_exercise_done()
-    st.subheader("Lessons")
+    st.subheader("Lessons", anchor=LESSONS_ANCHOR)
     st.caption(
-        "Expand any lesson to read it. Its exercises name the sidebar settings to "
+        "Read one lesson at a time. Its exercises name the sidebar settings to "
         "change, and you try them in the Classifier below."
     )
     completed = _exercise_done()
     done = len(completed & _EXERCISE_IDS)
     st.progress(done / len(_EXERCISE_IDS))
     st.caption(f"{done} of {len(_EXERCISE_IDS)} exercises marked done.")
-    for section in SECTIONS:
-        mark = "✓ " if all(key in completed for key, _ in section.exercise_items()) else ""
-        with st.expander(f"{mark}Lesson {section.number}: {section.title}", expanded=False):
-            _render_section(section, snapshot)
+    current = _current_lesson()
+    st.segmented_control(
+        "Lesson",
+        options=[section.key for section in SECTIONS],
+        format_func=lambda key: _lesson_label(SECTION_BY_KEY[key], completed),
+        key=LESSON_KEY,
+        on_change=_lesson_picked,
+        label_visibility="collapsed",
+    )
+    if SHOW_LESSON_KEY not in st.session_state:
+        st.session_state[SHOW_LESSON_KEY] = True
+    st.toggle("Show lesson", key=SHOW_LESSON_KEY)
+    if st.session_state[SHOW_LESSON_KEY]:
+        section = SECTION_BY_KEY[current]
+        _render_section(section, snapshot)
+        _lesson_steps(section)
+    else:
+        st.caption("The lesson is hidden. Turn on Show lesson, or pick a lesson, to read it.")
+    _jump_to_lessons()
+
+
+def _lesson_label(section: Section, completed: set[str]) -> str:
+    finished = all(key in completed for key, _ in section.exercise_items())
+    return f"{section.number} {section.short}{' ✓' if finished else ''}"
+
+
+def _current_lesson() -> str:
+    """The picked lesson. A cleared picker keeps the last one; a new visit reads the URL."""
+    chosen = st.session_state.get(LESSON_KEY)
+    if chosen not in SECTION_BY_KEY:
+        asked = st.query_params.get(LESSON_PARAM)
+        chosen = asked if asked in SECTION_BY_KEY else SECTIONS[0].key
+        st.session_state[LESSON_KEY] = chosen
+    return str(chosen)
+
+
+def _lesson_picked() -> None:
+    chosen = st.session_state.get(LESSON_KEY)
+    if chosen in SECTION_BY_KEY:
+        _opened(str(chosen))
+
+
+def open_lesson(key: str) -> None:
+    """Show one lesson. Used by the Previous and Next buttons."""
+    st.session_state[LESSON_KEY] = key
+    _opened(key)
+
+
+def _opened(key: str) -> None:
+    st.query_params[LESSON_PARAM] = key
+    st.session_state[SHOW_LESSON_KEY] = True
+    st.session_state[_JUMP_KEY] = st.session_state.get(_JUMP_KEY, 0) + 1
+
+
+def _lesson_steps(section: Section) -> None:
+    index = SECTIONS.index(section)
+    back, forward = st.columns(2)
+    if index > 0:
+        previous = SECTIONS[index - 1]
+        with back:
+            st.button(
+                f"← Lesson {previous.number}: {previous.short}",
+                key="lesson-previous",
+                on_click=open_lesson,
+                args=(previous.key,),
+            )
+    if index + 1 < len(SECTIONS):
+        following = SECTIONS[index + 1]
+        with forward:
+            st.button(
+                f"Lesson {following.number}: {following.short} →",
+                key="lesson-next",
+                type="primary",
+                on_click=open_lesson,
+                args=(following.key,),
+            )
+
+
+def jump_script(nonce: int) -> str:
+    """Scroll the page back to the lesson heading if it is above the window.
+
+    Streamlit keeps the scroll position when the page changes, so a long
+    lesson left from its Next button would open partway down the next one.
+    The nonce makes each request new, so the browser runs it again.
+    """
+    return (
+        f"<script>/* lesson change {nonce} */\n"
+        f"const heading = window.parent.document.getElementById({LESSONS_ANCHOR!r});\n"
+        "if (heading && heading.getBoundingClientRect().top < 0) {\n"
+        '  heading.scrollIntoView({behavior: "smooth", block: "start"});\n'
+        "}\n"
+        "</script>"
+    )
+
+
+def _jump_to_lessons() -> None:
+    requested = st.session_state.get(_JUMP_KEY, 0)
+    if requested == st.session_state.get(_JUMPED_KEY, 0):
+        return
+    st.session_state[_JUMPED_KEY] = requested
+    script = jump_script(requested)
+    # Newer Streamlit runs inline HTML through st.iframe; components.html is deprecated there.
+    iframe = getattr(st, "iframe", None)
+    if iframe is not None:
+        iframe(script, height="content")
+    else:
+        components.html(script, height=0)
 
 
 def _exercise_done() -> set[str]:
