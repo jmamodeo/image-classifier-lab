@@ -8,22 +8,29 @@ and a large one are both visible; the caption in the lesson says that.
 from __future__ import annotations
 
 import functools
+import math
 from collections.abc import Sequence
 
 import matplotlib.pyplot as plt
 import torch
 from matplotlib.figure import Figure
-from matplotlib.patches import FancyBboxPatch, Rectangle
+from matplotlib.patches import Arc, Circle, Ellipse, FancyBboxPatch, Polygon, Rectangle
 from PIL import Image
 from torch import nn
 
 from image_classifier_lab.demos import (
+    EYE_CORNEA_RADIUS,
+    EYE_CORNEA_X,
+    EYE_LENS_X,
+    EYE_SCENE_HALF,
+    EYE_SCENE_X,
     VERTICAL_EDGE,
     convolve_at,
     convolve_valid,
     cross_entropy,
     descent_path,
     neuron,
+    schematic_eye,
     softmax,
     toy_loss,
 )
@@ -33,6 +40,12 @@ from image_classifier_lab.plots import QUIET_COLOR, TRAIN_COLOR, VAL_COLOR
 _EDGE = "#1F4E79"
 _INK = "#17202A"
 _PALE = "#E7EEF5"
+_LIGHT = "#C99A2E"
+_RETINA = "#B5536B"
+_NERVE = "#D9C58F"
+_IRIS = "#7A5C44"
+_ROD = "#8C96A3"
+_CONES = {"S": "#3D6FB6", "M": "#3E9B5B", "L": "#C9503C"}
 
 
 def _new(*size: float) -> tuple[Figure, plt.Axes]:
@@ -53,6 +66,276 @@ def _panel() -> tuple[Figure, plt.Axes]:
     figure, axis = _new(9.2, 3.4)
     _quiet(axis)
     return figure, axis
+
+
+def _circle_meet(first: tuple[float, float], second: tuple[float, float]) -> tuple[float, float]:
+    """Upper meeting point of two circles centered on the x-axis: (center, radius)."""
+    (a, r1), (b, r2) = first, second
+    x = (r1**2 - r2**2 - a**2 + b**2) / (2 * (b - a))
+    return x, math.sqrt(r1**2 - (x - a) ** 2)
+
+
+def plot_eye(scene: Image.Image) -> Figure:
+    """A scene, the eye in cross-section, and the picture on the retina. A schematic."""
+    eye = schematic_eye()
+    figure, axis = _new(9.2, 3.3)
+    axis.set_xlim(-2.9, 13.7)
+    axis.set_ylim(-2.2, 2.3)
+    axis.set_aspect("equal")
+    axis.axis("off")
+    axis.set_title("Schematic of the eye. Not to scale.", fontsize=11.5, color=_INK)
+    picture = scene.convert("RGB")
+    half = EYE_SCENE_HALF
+    left = EYE_SCENE_X - 2 * half
+    axis.imshow(picture, extent=(left, EYE_SCENE_X, -half, half), zorder=1)
+    axis.text(left + half, half + 0.2, "The scene", ha="center", fontsize=10.5, color=_INK)
+    axis.add_patch(Circle((-2.5, 1.85), 0.22, facecolor=_LIGHT, edgecolor="none"))
+    axis.annotate(
+        "",
+        xy=(left + 0.35, half - 0.3),
+        xytext=(-2.3, 1.62),
+        arrowprops={"arrowstyle": "->", "color": _LIGHT, "lw": 1.2, "linestyle": "--"},
+    )
+
+    center, radius = eye.center_x, eye.radius
+    outer = radius + 0.08
+    cornea_center = EYE_CORNEA_X + EYE_CORNEA_RADIUS
+    meet_x, meet_y = _circle_meet((center, outer), (cornea_center, EYE_CORNEA_RADIUS))
+    eyeball_angle = math.degrees(math.atan2(meet_y, meet_x - center))
+    cornea_angle = math.degrees(math.atan2(meet_y, meet_x - cornea_center))
+    axis.add_patch(
+        Arc(
+            (center, 0),
+            2 * outer,
+            2 * outer,
+            theta1=-eyeball_angle,
+            theta2=eyeball_angle,
+            color=_EDGE,
+            lw=1.4,
+        )
+    )
+    axis.add_patch(
+        Arc(
+            (cornea_center, 0),
+            2 * EYE_CORNEA_RADIUS,
+            2 * EYE_CORNEA_RADIUS,
+            theta1=cornea_angle,
+            theta2=360 - cornea_angle,
+            color=_EDGE,
+            lw=1.4,
+        )
+    )
+    axis.add_patch(
+        Arc((center, 0), 2 * radius, 2 * radius, theta1=-100, theta2=100, color=_RETINA, lw=3)
+    )
+    nerve = math.radians(-45)
+    start = (center + radius * math.cos(nerve), radius * math.sin(nerve))
+    end = (start[0] + 0.8 * math.cos(nerve), start[1] + 0.8 * math.sin(nerve))
+    axis.plot(*zip(start, end, strict=True), color=_NERVE, lw=9, solid_capstyle="butt", zorder=0)
+    axis.text(end[0] + 0.12, end[1] - 0.05, "optic nerve", fontsize=10, color=_INK, va="center")
+    axis.plot(center + radius, 0, marker="o", markersize=3, color=_RETINA)
+    axis.text(center + radius + 0.15, 0, "fovea", fontsize=10, color=_INK, va="center")
+
+    iris_x = EYE_LENS_X - 0.33
+    rim = math.sqrt(outer**2 - (iris_x - center) ** 2)
+    for sign in (1, -1):
+        axis.plot(
+            [iris_x, iris_x], [sign * 0.58, sign * rim], color=_IRIS, lw=3, solid_capstyle="butt"
+        )
+    axis.add_patch(
+        Ellipse(
+            (EYE_LENS_X + 0.07, 0), 0.5, 1.5, facecolor=_PALE, edgecolor=_EDGE, lw=1.2, zorder=2
+        )
+    )
+    for ray in eye.rays:
+        xs, ys = zip(*ray.points, strict=True)
+        color = VAL_COLOR if ys[0] > 0 else TRAIN_COLOR
+        axis.plot(xs, ys, color=color, lw=1.1, zorder=4)
+        axis.plot(xs[0], ys[0], marker="o", markersize=4, color=color, zorder=4)
+
+    labels = (
+        ("cornea", (EYE_CORNEA_X + 0.26, 0.75), (4.7, 1.6)),
+        ("iris", (iris_x, 0.95), (5.9, 1.95)),
+        ("lens", (EYE_LENS_X + 0.07, -0.72), (7.35, -2.05)),
+        ("retina", (center + radius * 0.5, radius * 0.866), (9.4, 2.0)),
+    )
+    for text, point, place in labels:
+        axis.annotate(
+            text,
+            xy=point,
+            xytext=place,
+            fontsize=10,
+            color=_INK,
+            ha="center",
+            va="center",
+            arrowprops={"arrowstyle": "-", "color": "#8AA0B4", "lw": 0.8},
+        )
+
+    shown = 0.9
+    callout = 10.8
+    axis.imshow(
+        picture.transpose(Image.Transpose.ROTATE_180),
+        extent=(callout, callout + 2 * shown, -shown, shown),
+        zorder=1,
+    )
+    for sign in (1, -1):
+        axis.plot(
+            [eye.image_x, callout],
+            [sign * abs(eye.image_half), sign * shown],
+            color="#8AA0B4",
+            lw=0.8,
+            linestyle="--",
+        )
+    middle = callout + shown
+    axis.text(
+        middle, shown + 0.2, "On the retina, enlarged", ha="center", fontsize=10.5, color=_INK
+    )
+    axis.text(
+        middle,
+        -shown - 0.15,
+        "upside down, reversed\nleft to right",
+        ha="center",
+        va="top",
+        fontsize=10.5,
+        color=_INK,
+    )
+    return figure
+
+
+def _photoreceptor(axis: plt.Axes, x: float, kind: str) -> None:
+    """A rod (tall, gray) or a cone (short, tapered, colored by type)."""
+    if kind == "rod":
+        axis.add_patch(Rectangle((x - 0.07, 0.75), 0.14, 1.65, facecolor=_ROD, edgecolor="none"))
+        return
+    color = _CONES[kind]
+    axis.add_patch(Rectangle((x - 0.1, 1.45), 0.2, 0.95, facecolor=color, edgecolor="none"))
+    axis.add_patch(
+        Polygon([(x - 0.1, 1.45), (x + 0.1, 1.45), (x, 0.85)], facecolor=color, edgecolor="none")
+    )
+
+
+def _wire(axis: plt.Axes, start: tuple[float, float], end: tuple[float, float]) -> None:
+    axis.plot(*zip(start, end, strict=True), color="#6B7C8F", lw=0.8, zorder=1)
+
+
+def plot_retina() -> Figure:
+    """The retina's layers in cross-section, at the fovea and farther out. A schematic."""
+    figure, axis = _new(9.2, 6.5)
+    axis.set_xlim(0.3, 13.4)
+    axis.set_ylim(0.2, 7.75)
+    axis.set_aspect("equal")
+    axis.axis("off")
+    axis.set_title(
+        "Schematic of the retina in cross-section. Simplified, not to scale.",
+        fontsize=11.5,
+        color=_INK,
+    )
+    photoreceptor_top, bipolar_y, ganglion_y = 2.4, 3.8, 5.4
+
+    axis.text(10.6, 7.3, "Light enters from\nthis side", fontsize=10.5, color=_LIGHT, va="center")
+    for x in (3.0, 3.45, 3.9, 5.7, 7.3, 9.3):
+        axis.plot([x, x], [2.45, 7.2], color=_LIGHT, lw=1.0, alpha=0.5, linestyle="--", zorder=0)
+        axis.annotate(
+            "",
+            xy=(x, 7.05),
+            xytext=(x, 7.5),
+            arrowprops={"arrowstyle": "->", "color": _LIGHT, "lw": 1.2},
+        )
+    axis.add_patch(Rectangle((0.4, 0.42), 9.8, 0.2, facecolor="#5B4A3F", edgecolor="none"))
+
+    # Fovea: the inner layers are pushed aside, so light reaches the cones directly.
+    fovea_cones = ((3.0, "L"), (3.45, "M"), (3.9, "L"))
+    fovea_bipolars = (1.45, 1.9, 2.35)
+    fovea_ganglions = (0.85, 1.35, 1.85)
+    for (cone_x, kind), bipolar_x, ganglion_x in zip(
+        fovea_cones, fovea_bipolars, fovea_ganglions, strict=True
+    ):
+        _photoreceptor(axis, cone_x, kind)
+        _wire(axis, (cone_x, photoreceptor_top), (bipolar_x, bipolar_y - 0.25))
+        _wire(axis, (bipolar_x, bipolar_y + 0.25), (ganglion_x, ganglion_y - 0.24))
+
+    # Farther out: many photoreceptors pool into one ganglion cell. Rods and cones
+    # are interleaved in a real retina; they are grouped here so the wires stay legible.
+    xs = [5.3 + 0.4 * index for index in range(11)]
+    cones = {8: "S", 9: "M", 10: "L"}
+    rod_bipolar, cone_bipolar, amacrine, ganglion = 6.7, 8.9, (7.6, 4.6), 8.3
+    for index, x in enumerate(xs):
+        kind = cones.get(index, "rod")
+        _photoreceptor(axis, x, kind)
+        target = rod_bipolar if kind == "rod" else cone_bipolar
+        _wire(axis, (x, photoreceptor_top), (target, bipolar_y - 0.25))
+    _wire(axis, (rod_bipolar, bipolar_y + 0.25), amacrine)
+    _wire(axis, amacrine, (ganglion, ganglion_y - 0.24))
+    _wire(axis, (cone_bipolar, bipolar_y + 0.25), (ganglion, ganglion_y - 0.24))
+    axis.add_patch(
+        Polygon(
+            [
+                (amacrine[0] - 0.16, amacrine[1] - 0.12),
+                (amacrine[0] + 0.16, amacrine[1] - 0.12),
+                (amacrine[0], amacrine[1] + 0.16),
+            ],
+            facecolor=_PALE,
+            edgecolor=_EDGE,
+            lw=0.9,
+            zorder=2,
+        )
+    )
+    axis.text(
+        amacrine[0] - 0.25,
+        amacrine[1] + 0.25,
+        "amacrine cell",
+        fontsize=9.5,
+        color=_INK,
+        ha="right",
+    )
+    axis.add_patch(
+        Ellipse((7.3, 2.75), 4.3, 0.17, facecolor="#D7DDE3", edgecolor=_EDGE, lw=0.6, zorder=0)
+    )
+    axis.text(9.6, 2.75, "horizontal cell", fontsize=9.5, color=_INK, va="center")
+
+    for x in (*fovea_bipolars, rod_bipolar, cone_bipolar):
+        axis.add_patch(
+            Ellipse((x, bipolar_y), 0.26, 0.5, facecolor=_PALE, edgecolor=_EDGE, lw=0.9, zorder=2)
+        )
+    spikes = (
+        (8.5, 8.9, 9.6),
+        (8.4, 8.7, 9.1, 9.4, 9.8, 10.05),
+        (8.8, 9.5),
+        (8.45, 8.75, 9.2, 9.55, 9.9),
+    )
+    for level, (x, ticks) in enumerate(zip((*fovea_ganglions, ganglion), spikes, strict=True)):
+        axis.add_patch(
+            Circle((x, ganglion_y), 0.24, facecolor=TRAIN_COLOR, edgecolor="none", zorder=2)
+        )
+        axon_y = 6.0 + 0.22 * level
+        axis.plot(
+            [x, x, 10.2], [ganglion_y + 0.24, axon_y, axon_y], color=TRAIN_COLOR, lw=1.0, zorder=1
+        )
+        for tick in ticks:
+            axis.plot([tick, tick], [axon_y - 0.08, axon_y + 0.08], color=_INK, lw=1.0)
+    axis.annotate(
+        "",
+        xy=(10.5, 6.33),
+        xytext=(10.2, 6.33),
+        arrowprops={"arrowstyle": "->", "color": TRAIN_COLOR, "lw": 1.2},
+    )
+    axis.text(10.6, 6.33, "pulses, to the\noptic nerve", fontsize=10, color=_INK, va="center")
+
+    axis.text(2.4, 6.95, "Fovea", fontsize=10.5, color=_INK, ha="center")
+    axis.text(7.5, 6.95, "Farther out", fontsize=10.5, color=_INK, ha="center")
+    rows = (
+        (ganglion_y, "Ganglion cells", "the retina's output"),
+        (bipolar_y, "Bipolar cells", "smooth voltage changes"),
+        (1.6, "Photoreceptors", "smooth voltage changes"),
+        (0.52, "Back of the eye", ""),
+    )
+    for y, name, note in rows:
+        axis.text(10.6, y + (0.17 if note else 0), name, fontsize=10.5, color=_INK, va="center")
+        if note:
+            axis.text(
+                10.6, y - 0.24, note, fontsize=9.5, color="#5C6B7A", va="center", style="italic"
+            )
+    return figure
 
 
 def plot_channel_planes(image: Image.Image) -> Figure:

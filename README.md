@@ -18,7 +18,7 @@ Each lesson states its objectives, explains the idea with a diagram or a count t
 
 | | Lesson | Exercise |
 | --- | --- | --- |
-| 1 | Images as numbers. Pixels, channels, the tensor shape, resize, and ImageNet normalization. | Choose Built-in shapes. Inspect a pixel's original, scaled, and normalized values in the lesson. |
+| 1 | From light to numbers. How the eye projects a scene onto the retina and how retinal cells encode it as electrical activity, then the classifier's version of each step: pixels, channels, the tensor shape, resize, and ImageNet normalization. | Choose Built-in shapes. Inspect a pixel's original, scaled, and normalized values in the lesson, and relate negative values to the retina's ON and OFF cells. |
 | 2 | A neuron and a linear layer. Weights, bias, the dot product, and softmax. | Change only Learning mode, and compare the parameter counts in the lesson. |
 | 3 | Loss, gradients, and the learning rate. Cross-entropy, a step downhill, and what Adam rescales. | Train three times. Change only the learning rate: 0.0001, then 0.001, then 0.03. |
 | 4 | Convolutions, depth, and residual connections. Filters, feature maps, and where the parameters sit. | Train once in Pretrained mode, then once in From Scratch mode, and look at the first-layer filters. |
@@ -29,7 +29,7 @@ Each lesson states its objectives, explains the idea with a diagram or a count t
 
 ![The exercise at the end of Images as numbers, naming the settings to leave alone.](docs/exercise.png)
 
-The diagrams are drawn in the app. A few of them are labeled as sketches: the one-number bowl is plain gradient descent, not Adam, and the overfitting chart is an invented shape so the pattern is recognizable. The confusion grid titled "Reading practice — not a run" is a made-up matrix for the arithmetic. Everything else in a lesson is computed from this ResNet-18, from the built-in drawings, or from the run you just finished.
+The diagrams are drawn in the app. A few of them are labeled as sketches or schematics: the eye and the retina in Lesson 1 are simplified and not to scale, the one-number bowl is plain gradient descent, not Adam, and the overfitting chart is an invented shape so the pattern is recognizable. The confusion grid titled "Reading practice — not a run" is a made-up matrix for the arithmetic. Everything else in a lesson is computed from this ResNet-18, from the built-in drawings, or from the run you just finished.
 
 ![The scores lesson, with a made-up confusion matrix labeled as reading practice.](docs/scores.png)
 
