@@ -1,39 +1,188 @@
 key = "images"
 number = 1
-short = "Pixels"
-title = "Images as numbers"
+short = "Light"
+title = "From light to numbers"
 objectives = [
-  "Read a picture as a grid of numbers, with three color channels.",
-  "State the shape of one image and of a batch in this app.",
-  "Explain the resize and the normalization that happen before the network.",
+  "Follow light from a visual scene, through the eye, onto the retina.",
+  """\
+    Explain how retinal cells turn light into electrical signals, and how a \
+    population of cells encodes the scene.""",
+  """\
+    Match each step in the eye to a step in the classifier: pixels, color \
+    channels, the tensor, the resize, and the normalization.""",
 ]
 
 [[blocks]]
-heading = "A picture is a grid"
+heading = "Light carries the scene to the eye"
 paragraphs = [
   """\
-    A digital picture is a grid. Each cell is a pixel. In a color picture each \
-    pixel holds three integers, usually from 0 to 255: one for red, one for \
-    green, and one for blue. Those three lists are the channels. A grayscale \
-    picture would have one channel. The drawings below are real built-in \
-    shapes, the same kind the training lab can learn.""",
+    Light from the sun or another light source strikes the objects in a \
+    visual scene. Each object absorbs some of that light and reflects or \
+    redirects the rest, in ways that depend on what the object is. A ripe \
+    tomato absorbs most short and medium wavelengths and reflects mostly long, \
+    reddish ones. A mirror redirects nearly all the light that strikes it. A \
+    window lets most of it pass through. Some of the light leaving those \
+    objects finds its way into the human eye. Where that light comes from, how \
+    strong it is, and its mix of wavelengths are all the eye ever receives \
+    about the scene.""",
+]
+
+[[blocks]]
+heading = "The eye projects a miniature scene onto the retina"
+paragraphs = [
   """\
-    The heatmaps are the three channels of one drawing. The grid is an 8×8 \
-    patch of the red channel, chosen because the red values there actually \
-    vary. A flat patch of background would be a less honest picture of the \
-    grid.""",
+    The front of the eye bends that light into a miniature version of the \
+    visual scene on the retina, a thin sheet of tissue lining the back of the \
+    eye. Most of the bending happens at the cornea, the clear dome at the \
+    front. The lens behind it fine-tunes the focus, changing shape for near \
+    and far objects. It is a little like a movie projector casting each frame \
+    of a film onto a screen.""",
+  """\
+    An even closer match is the light-tray, or overhead, projector that many \
+    grade-school classrooms used in the 1990s and 2000s. A lamp shines up \
+    through a semi-transparent laminated page with a pattern on it, and a lens \
+    above captures that light and casts the pattern onto the screen for the \
+    class. In the eye, the visual scene plays the part of the page, the cornea \
+    and lens play the projector's lens, and the retina is the screen. Two \
+    things differ. The eye's picture is far smaller than the scene, not \
+    larger, and it lands upside down and reversed left to right. The brain \
+    never needs to turn it back over; it only needs the arrangement to stay \
+    consistent.""",
+]
+visual = "eye"
+
+[[blocks]]
+heading = "Photoreceptors turn light into electrical signals"
+paragraphs = [
+  """\
+    The retina's light-sensing cells are photoreceptors, roughly a hundred \
+    million in each eye. Rods work in dim light and do not signal color. Cones \
+    work in daylight and make color vision possible. At the center of gaze, a \
+    small pit called the fovea holds only cones, packed so tightly that each \
+    cone samples about one point of light in the projected scene: one \
+    "pixel." Away from the center, photoreceptors are spread more thinly and \
+    the scene is sampled more coarsely.""",
+  """\
+    Each cone holds a pigment that absorbs one band of wavelengths best, and \
+    there are three kinds: short-wavelength cones (bluish light), medium \
+    (greenish), and long (yellowish to reddish, often called red cones). When \
+    the pigment absorbs light, a chain of chemical steps changes the cell's \
+    electrical voltage. Turning light into an electrical signal is called \
+    transduction. A home alarm's motion sensor does the same kind of job: it \
+    detects a change in infrared light, light our eyes cannot see, and \
+    converts it, through an electrical signal, into the sound waves that make \
+    up the alarm.""",
+  """\
+    Two details matter later. First, one cone cannot report color by itself. \
+    Its signal mixes how bright the light is with how well the wavelength \
+    suits its pigment, so a dim light it absorbs well and a bright light it \
+    barely absorbs can produce the same response. Color comes from comparing \
+    neighboring cones of different kinds. Second, photoreceptors do not fire \
+    pulses. Their voltage shifts smoothly with the light, and light makes them \
+    less active, not more: they release the most signaling chemical in the \
+    dark.""",
+]
+
+[[blocks]]
+heading = "A population of cells encodes the scene"
+paragraphs = [
+  """\
+    Taken together, the photoreceptors across the retina, each holding the \
+    electrical translation of one point of light in the projected scene, make \
+    up the entire visual scene. You might say that the scene is thereby \
+    "encoded" in the electrical activity of the cell group, or population. No \
+    single cell holds the picture; the pattern across all of them does. \
+    Neuroscientists call this a population code.""",
+  """\
+    The retina is more than a screen. It grows from the same tissue as the \
+    brain, and it processes the signal before anything leaves the eye. \
+    Photoreceptors pass their signals to bipolar cells, bipolar cells pass \
+    theirs to retinal ganglion cells, and other cells link neighbors sideways. \
+    The ganglion cells are the retina's output, and they are the ones that \
+    send electrical pulses out of the eye. There are about a million of them \
+    per eye, roughly one for every hundred photoreceptors. In the fovea each \
+    cone keeps output cells of its own; farther out, many photoreceptors pool \
+    into each ganglion cell.""",
+]
+visual = "retina"
+
+[[blocks]]
+heading = "The pattern travels on as counts of pulses"
+paragraphs = [
+  """\
+    The ganglion cells' long fibers bundle into the optic nerve and pass the \
+    pattern of electrical activity on to groups of cells in other brain \
+    regions. Most lead first to a relay station in the thalamus, which passes \
+    the signal to the primary visual cortex at the back of the head. Each \
+    pulse, or spike, is brief and about the same size as every other. What \
+    varies is how many arrive in a stretch of time. The downstream cells that \
+    receive this pattern can, in effect, count the pulses arriving from each \
+    upstream cell, and each count is a number: a firing rate, from zero to a \
+    few hundred pulses per second.""",
+  """\
+    From those counts the downstream cells can work out the color and \
+    brightness across the scene. What arrives is already a processed \
+    description, not a pixel-for-pixel copy: many ganglion cells report how a \
+    spot differs from its surroundings, brighter or darker, red against green, \
+    or blue against yellow, rather than its raw light level. Counting pulses \
+    is the simplest and best-established way to read this code. The precise \
+    timing of pulses can carry information too.""",
+  """\
+    This is how the brain effectively turns pictures into a language of \
+    numbers that can be used for all sorts of things, like playing baseball, \
+    reading a book, cooking dinner, or painting a portrait. An image \
+    classifier needs the same first step: before it can learn anything, a \
+    picture has to become numbers. The rest of this lesson follows a picture \
+    into this app's ResNet and pairs each step with the part of the eye that \
+    does the same job.""",
+]
+
+[[blocks]]
+heading = "In the classifier: the camera's sensor plays the retina"
+paragraphs = [
+  """\
+    A digital camera works much like the eye. Its lens projects the scene \
+    onto a sensor, a grid of millions of light-sensitive sites, and each site \
+    turns the light that lands on it into an electrical charge and then a \
+    number, usually from 0 to 255. The grid of those numbers is the picture, \
+    and each cell of the grid is a pixel. A pixel value plays the part of a \
+    firing rate: one number for how strongly that point of the scene drove \
+    its sensor.""",
+  """\
+    A color picture holds three numbers per pixel, one each for red, green, \
+    and blue. Those three lists are the channels. Three is no coincidence: \
+    screens and cameras use three primary colors because human eyes have \
+    three kinds of cones. The match is loose. Cone sensitivities are broad and \
+    overlap, and the retina has one kind of cone at each spot. Most camera \
+    sensors are like the retina there: each site sits under one color filter, \
+    and the camera fills in the other two numbers from its neighbors. The \
+    stored picture, and the tensor this app builds from it, have all three \
+    numbers at every pixel.""",
+  """\
+    The heatmaps are the three channels of one real built-in shape, the same \
+    kind the classifier can learn. The grid is an 8×8 patch of the red \
+    channel, chosen because the red values there actually vary. A flat patch \
+    of background would be a less honest picture of the grid.""",
 ]
 visual = "channels"
 
 [[blocks]]
-heading = "The block of numbers the network multiplies"
+heading = "In the classifier: the population code is a tensor"
 paragraphs = [
   """\
-    The word tensor, in this app, means that block of numbers. One image is \
-    three-dimensional: 3 channels, then height, then width. After resizing, \
-    that is 3 × {image_size} × {image_size}, which is {input_values} numbers. \
-    A batch stacks several images on a new axis, so its shape is N × 3 × \
+    The network does not receive a picture. It receives a block of numbers, \
+    which this app calls a tensor. One image is three-dimensional: 3 \
+    channels, then height, then width. After resizing, that is 3 × \
+    {image_size} × {image_size}, which is {input_values} numbers. A batch \
+    stacks several images on a new axis, so its shape is N × 3 × \
     {image_size} × {image_size}. N is how many images are scored together.""",
+  """\
+    The tensor is the app's version of the retina's population code: the \
+    whole scene, held as the activity of many units at once. A neuroscientist \
+    who records from a population of cells writes the same kind of table, one \
+    number per cell. The difference is time. Pulses arrive one after another \
+    and must be counted over a window; the tensor holds every value at the \
+    same instant.""",
   """\
     PyTorch stores the channels before the height and the width. A person \
     often thinks of a photo as {image_size} × {image_size} × 3. The pixels are \
@@ -43,21 +192,44 @@ paragraphs = [
 visual = "tensor"
 
 [[blocks]]
-heading = "Resize, then put the numbers on the scale the network expects"
+heading = "In the classifier: a fixed number of inputs"
 paragraphs = [
   """\
     Every image is resized to {image_size}×{image_size} with a bilinear \
     resize: each new pixel is a weighted blend of the pixels around it. A \
     phone photo and a tiny drawing become the same shape, which is the shape \
-    this ResNet was built for.""",
+    this ResNet was built for. The eye works under a similar limit. About a \
+    million fibers leave each eye whether you look at a mountain or a coin, \
+    and away from the fovea the retina already blends many photoreceptors \
+    into each ganglion cell. Unlike the eye, the resize treats every part of \
+    the picture alike. There is no sharp center like the fovea.""",
+]
+
+[[blocks]]
+heading = "In the classifier: adjusting to the light"
+paragraphs = [
   """\
-    The integers are then divided by 255, so each channel sits between 0 and \
-    1. Then each channel is shifted and scaled by the mean and standard \
-    deviation of ImageNet, the large set of photographs the pretrained weights \
-    saw. The means are {imagenet_mean}. The standard deviations are \
-    {imagenet_std}. Both modes use those same numbers, so a comparison of \
-    Pretrained and From Scratch is about the weights, not about a different pixel \
-    scale.""",
+    Next comes a step the retina takes all the time. People see by starlight \
+    and in midday sun, light levels that differ by more than a billion times, \
+    yet a ganglion cell fires only between zero and a few hundred pulses per \
+    second. So the retina adapts: it keeps adjusting its sensitivity to the \
+    light around it, and its ganglion cells report how each spot differs from \
+    its surroundings. ON cells fire more for a spot brighter than its \
+    surroundings, and OFF cells fire more for one that is darker. A cell \
+    cannot fire a negative number of pulses, so the retina uses two kinds of \
+    cell to signal both directions.""",
+  """\
+    The app makes the same two moves, a shift and a rescale, but with fixed \
+    numbers for the whole picture instead of ones that adapt to the light and \
+    to each spot's surroundings. The integers are divided by 255, so each \
+    channel sits between 0 and 1. Then each channel is shifted and scaled by \
+    the mean and standard deviation of ImageNet, the large set of photographs \
+    the pretrained weights saw. The means are {imagenet_mean}. The standard \
+    deviations are {imagenet_std}. A computer can store a negative number, so \
+    one value does the work of an ON cell and an OFF cell: below zero means \
+    less of that color than ImageNet's average. Both modes use these same \
+    numbers, so a comparison of Pretrained and From Scratch is about the \
+    weights, not about a different pixel scale.""",
   """\
     Move the slider under the charts. It recomputes one pixel of the patch: \
     the 0–255 triple, the 0–1 triple, and the normalized triple.""",
@@ -73,15 +245,18 @@ instructions = """\
   press Train."""
 look_for = """\
   Each pixel is scaled from 0–255 into 0–1, then normalized with the ImageNet \
-  mean and standard deviation. The normalized values can be negative. Training, \
-  validation, and prediction all use this scaling and normalization."""
+  mean and standard deviation. Find a pixel with one normalized channel above \
+  zero and another below. Training, validation, and prediction all use this \
+  scaling and normalization."""
 question = """\
-  The validation image skips the flip and the rotation. What still happens to \
-  its pixels before the network multiplies them, and why does prediction use \
-  that same path?"""
+  No cell can fire a negative number of pulses, yet some normalized values are \
+  negative. What does a negative value mean here, and how does the retina \
+  signal the same thing?"""
 answer = """\
-  It is resized, scaled from 0–255 into 0–1, and then normalized with the \
-  ImageNet mean and standard deviation. The flip and the rotation are \
-  training-only, so the holdout stays a check on images the optimizer did not \
-  practice on. Prediction scores a new picture the way validation does: \
-  resize, scale, and normalize, with no flip and no rotation."""
+  A negative value means that channel holds less of its color than ImageNet's \
+  average for it. The shift puts that average at zero, so the network sees how \
+  far each value sits from typical, in either direction. The retina cannot send \
+  a negative count, so it splits the job between two kinds of ganglion cells: \
+  ON cells fire more for a spot brighter than its surroundings, and OFF cells \
+  fire more for one that is darker. The app stores one signed number where the \
+  retina uses two cells."""

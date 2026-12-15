@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Lesson 1 is now **From light to numbers** (was Images as numbers). It starts with how light reaches the eye, how the cornea and lens project the scene onto the retina, and how photoreceptors and retinal ganglion cells encode it as electrical activity that downstream cells read as counts of pulses. It then pairs each step with the classifier's version: pixels, color channels, the tensor, the resize, and ImageNet normalization. The exercise question now asks what a negative normalized value means and how the retina's ON and OFF cells signal the same thing. Two new diagrams, titled as schematics and not to scale, show the eye focusing one of the built-in triangle drawings upside down onto the retina, with the rays bending most at the cornea, and the retina's layers at the fovea and farther out, with ganglion cells sending pulses toward the optic nerve. The existing diagrams and the exercise steps are unchanged.
 - The learning modes are now called **Pretrained** (was Transfer) and **From Scratch** (was Novel) in the sidebar, the lessons, the run tables, and the README.
 - `[project.urls]` in `pyproject.toml` now includes `Repository` and `Issues` links alongside `Homepage` and `Changelog`.
 - The Python package is renamed to `image_classifier_lab`, matching the repository name, and the distribution name is now `image-classifier-lab`. Imports, the content folder (`image_classifier_lab/content/`, still CC BY 4.0), and the Core ML export file name (`image-classifier-lab.mlpackage`) follow the new name, and the page footer shows the app title.

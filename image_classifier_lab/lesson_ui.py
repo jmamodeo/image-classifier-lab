@@ -63,6 +63,7 @@ from image_classifier_lab.diagrams import (
     plot_cross_entropy,
     plot_descent,
     plot_epoch_strip,
+    plot_eye,
     plot_feature_maps,
     plot_filter_tiles,
     plot_memory_parts,
@@ -71,6 +72,7 @@ from image_classifier_lab.diagrams import (
     plot_number_grid,
     plot_overfit_sketch,
     plot_residual,
+    plot_retina,
     plot_softmax,
     varying_indexes,
 )
@@ -294,6 +296,38 @@ def _run_matches(snapshot: LabSnapshot) -> bool:
     if trained is None or snapshot.signature is None:
         return False
     return snapshot.signature == trained.signature
+
+
+def _triangle_image():
+    cached = st.session_state.get("_teaching_triangle")
+    if cached is not None:
+        return cached
+    image = prepare_image(make_shape_dataset()[2].images[0])
+    st.session_state["_teaching_triangle"] = image
+    return image
+
+
+def _eye(_snapshot: LabSnapshot) -> None:
+    _show(plot_eye(_triangle_image()))
+    st.caption(
+        "A schematic, not to scale: the real picture on the retina is far smaller. One of "
+        "the built-in triangle drawings stands in for the scene. Rays from its top and bottom "
+        "edges bend most at the cornea and a little more at the lens, then meet on the retina "
+        "upside down and reversed left to right."
+    )
+
+
+def _retina(_snapshot: LabSnapshot) -> None:
+    _show(plot_retina())
+    st.caption(
+        "A simplified schematic, not to scale. Light crosses the inner layers to reach the "
+        "photoreceptors at the back; signals travel the other way. At the fovea the inner "
+        "layers are pushed aside, which forms the pit. Each foveal cone has output cells of "
+        "its own, drawn as one path here but really an ON path and an OFF path. Farther out, "
+        "rods and cones are interleaved, not grouped as drawn, and rod signals reach ganglion "
+        "cells by way of amacrine cells. The tick marks stand for pulses; they are not a "
+        "recording."
+    )
 
 
 def _channels(_snapshot: LabSnapshot) -> None:
@@ -770,6 +804,8 @@ def _rate(value: float | None) -> str:
 
 
 VISUAL_RENDERERS = {
+    "eye": _eye,
+    "retina": _retina,
     "channels": _channels,
     "tensor": _tensor,
     "normalize": _normalize,

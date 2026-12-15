@@ -25,12 +25,14 @@ from image_classifier_lab.diagrams import (
     plot_cross_entropy,
     plot_descent,
     plot_epoch_strip,
+    plot_eye,
     plot_feature_maps,
     plot_filter_tiles,
     plot_memory_parts,
     plot_neuron,
     plot_overfit_sketch,
     plot_residual,
+    plot_retina,
     plot_softmax,
 )
 from image_classifier_lab.examples import make_shape_dataset
@@ -130,6 +132,8 @@ def test_lesson_figures_draw_without_a_trained_model() -> None:
     image = make_shape_dataset(images_per_class=2, image_size=32)[0].images[0]
     gray = tuple(tuple(float(value) for value in row) for row in [[0] * 6] * 6)
     figures = [
+        plot_eye(image),
+        plot_retina(),
         plot_batch_layout(IMAGE_SIZE),
         plot_neuron((1.0, 0.0), (0.5, -0.25), 0.1),
         plot_softmax((1.0, 0.0, -1.0)),
@@ -143,6 +147,8 @@ def test_lesson_figures_draw_without_a_trained_model() -> None:
         plot_memory_parts(("Weights", "Outputs"), (400, 800), parts_list=(False, True)),
     ]
     assert image.size[0] == 32
+    assert "Schematic" in figures[0].axes[0].get_title()
+    assert "Schematic" in figures[1].axes[0].get_title()
     for figure in figures:
         assert figure.axes
         _close(figure)
