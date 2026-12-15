@@ -12,7 +12,7 @@ from torch import nn
 from image_classifier_lab.coreml import Export, Timing, Verification
 from image_classifier_lab.examples import make_shape_dataset
 from image_classifier_lab.hardware import detect_hardware
-from image_classifier_lab.lesson_ui import DONE_KEY, RUN_LOG_KEY
+from image_classifier_lab.lesson_ui import DONE_KEY, LESSON_PARAM, RUN_LOG_KEY
 from image_classifier_lab.measure import make_run_record
 from image_classifier_lab.model import LearningMode, count_parameters, create_model
 from image_classifier_lab.training import EpochMetrics, TrainResult
@@ -47,6 +47,7 @@ def _artifact(model: nn.Module) -> Artifact:
 @pytest.mark.skipif(sys.platform == "darwin", reason="This checks the non-macOS message")
 def test_export_from_finished_run() -> None:
     app = AppTest.from_file(str(ROOT / "main.py"), default_timeout=60)
+    app.query_params[LESSON_PARAM] = "hardware"
     app.session_state["artifact"] = _artifact(create_model(3, LearningMode.NOVEL, weights=None))
     app.run()
     assert not app.exception
@@ -86,6 +87,7 @@ def _hardware_app(
     )
     monkeypatch.setattr("image_classifier_lab.ui.detect_hardware", lambda: options)
     app = AppTest.from_file(str(ROOT / "main.py"), default_timeout=60)
+    app.query_params[LESSON_PARAM] = "hardware"
     if trained:
         app.session_state["artifact"] = _artifact(nn.Identity())
     return app.run()
@@ -287,7 +289,8 @@ def test_hardware_exercises_persist_independently(monkeypatch: pytest.MonkeyPatc
     for key in ("hardware-neural-engine", "hardware-all"):
         app.checkbox(key=f"done-{key}").check()
     app.run()
-    app.slider(key="norm-pixel").set_value(63).run()
+    app.button(key="lesson-previous").click().run()
+    app.button(key="lesson-next").click().run()
     assert app.checkbox(key="done-hardware-neural-engine").value
     assert app.checkbox(key="done-hardware-all").value
     assert not app.checkbox(key="done-hardware").value

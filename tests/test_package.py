@@ -12,6 +12,7 @@ import image_classifier_lab
 from image_classifier_lab.curriculum import SECTIONS
 from image_classifier_lab.data import MAX_ROTATION_DEGREES
 from image_classifier_lab.explanations import CONCEPT_ORDER, CONCEPTS
+from image_classifier_lab.lesson_ui import LESSON_KEY
 from image_classifier_lab.training import DEFAULT_LEARNING_RATE, LEARNING_RATES, MIN_BATCH_SIZE
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,8 +77,9 @@ def test_app_script_boots() -> None:
     assert not app.exception
     titles = [title.value for title in app.title]
     assert "Welcome to Image Classifier Lab" in titles
-    assert [item.label for item in app.expander] == [
-        *(f"Lesson {section.number}: {section.title}" for section in SECTIONS),
+    assert not app.expander
+    assert app.button_group(key=LESSON_KEY).options == [
+        f"{section.number} {section.short}" for section in SECTIONS
     ]
     assert "Classifier" in [item.value for item in app.subheader]
     markdown = " ".join(getattr(item, "value", "") for item in app.markdown)
@@ -100,10 +102,12 @@ def test_exercise_done_persists_across_lessons() -> None:
     assert app.checkbox(key="done-images").value is True
     assert _exercises_marked(app) == f"1 of {total} exercises marked done."
 
+    app.button(key="lesson-next").click().run()
     app.slider(key="neuron-bias").set_value(1.0).run()
     assert not app.exception
     assert _exercises_marked(app) == f"1 of {total} exercises marked done."
 
+    app.button(key="lesson-previous").click().run()
     app.slider(key="norm-pixel").set_value(63).run()
     assert not app.exception
     assert app.checkbox(key="done-images").value is True

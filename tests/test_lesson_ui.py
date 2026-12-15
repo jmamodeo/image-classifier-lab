@@ -1,4 +1,4 @@
-"""Collapsed lessons, exercises, interactive demos, and the run log."""
+"""The lesson reader, exercises, interactive demos, and the run log."""
 
 from __future__ import annotations
 
@@ -7,7 +7,15 @@ from streamlit.testing.v1 import AppTest
 
 from image_classifier_lab import lesson_ui
 from image_classifier_lab.curriculum import SECTION_BY_KEY, SECTIONS
-from image_classifier_lab.lesson_ui import DONE_KEY, RUN_LOG_KEY, LabSnapshot
+from image_classifier_lab.lesson_ui import (
+    DONE_KEY,
+    LESSON_KEY,
+    LESSON_PARAM,
+    RUN_LOG_KEY,
+    SHOW_LESSON_KEY,
+    LabSnapshot,
+    jump_script,
+)
 from image_classifier_lab.measure import RunRecord
 from image_classifier_lab.model import LearningMode, create_model
 from image_classifier_lab.training import EpochMetrics, TrainResult
@@ -163,16 +171,80 @@ def test_batch_size_that_cannot_run_is_reported_in_the_epoch_lesson() -> None:
     assert app.error
 
 
-def test_lessons_are_stacked_and_initially_collapsed() -> None:
+def lesson_title(app: AppTest) -> str:
+    """The heading of the one lesson on the page: the subheader after "Lessons"."""
+    return str(app.subheader[1].value)
+
+
+def button_keys(app: AppTest) -> list[str]:
+    return [str(button.key) for button in app.button]
+
+
+def test_reader_opens_on_the_first_lesson_only() -> None:
     app = open_lessons()
     assert not app.exception
-    assert [item.label for item in app.expander] == [
-        f"Lesson {section.number}: {section.title}" for section in SECTIONS
-    ]
-    assert all(not item.proto.expanded for item in app.expander)
-    assert not [button for button in app.button if (button.key or "").startswith("nav-")]
-    for expander, section in zip(app.expander, SECTIONS, strict=True):
-        assert expander.checkbox(key=f"done-{section.key}").value is False
+    assert not app.expander
+    picker = app.button_group(key=LESSON_KEY)
+    assert picker.value == SECTIONS[0].key
+    assert picker.options == [f"{section.number} {section.short}" for section in SECTIONS]
+    assert lesson_title(app).endswith(SECTIONS[0].title)
+    assert [item.key for item in app.checkbox] == [f"done-{SECTIONS[0].key}"]
+    assert button_keys(app) == ["lesson-next"]
+    assert app.toggle(key=SHOW_LESSON_KEY).value is True
+    assert not app.get("iframe")
+
+
+def test_next_and_previous_move_one_lesson_and_jump_to_its_top() -> None:
+    app = open_lessons()
+    app.button(key="lesson-next").click().run()
+    assert lesson_title(app).endswith(SECTIONS[1].title)
+    assert app.button_group(key=LESSON_KEY).value == SECTIONS[1].key
+    assert app.query_params[LESSON_PARAM] == SECTIONS[1].key
+    assert button_keys(app) == ["lesson-previous", "lesson-next"]
+    assert [item.proto.srcdoc for item in app.get("iframe")] == [jump_script(1)]
+
+    app.run()
+    assert not app.get("iframe")
+
+    app.button(key="lesson-previous").click().run()
+    assert lesson_title(app).endswith(SECTIONS[0].title)
+    assert [item.proto.srcdoc for item in app.get("iframe")] == [jump_script(2)]
+
+
+def test_the_picker_and_the_address_choose_the_lesson() -> None:
+    app = open_lessons()
+    app.button_group(key=LESSON_KEY).set_value("evaluation").run()
+    assert lesson_title(app).endswith(SECTION_BY_KEY["evaluation"].title)
+    assert app.query_params[LESSON_PARAM] == "evaluation"
+
+    app.button_group(key=LESSON_KEY).set_value(None).run()
+    assert app.button_group(key=LESSON_KEY).value == "evaluation"
+    assert lesson_title(app).endswith(SECTION_BY_KEY["evaluation"].title)
+
+    linked = AppTest.from_function(curriculum_script, args=(snapshot(),), default_timeout=TIMEOUT)
+    linked.query_params[LESSON_PARAM] = "hardware"
+    linked.run()
+    assert lesson_title(linked).endswith(SECTION_BY_KEY["hardware"].title)
+    assert "lesson-previous" in button_keys(linked)
+    assert "lesson-next" not in button_keys(linked)
+
+    unknown = AppTest.from_function(curriculum_script, args=(snapshot(),), default_timeout=TIMEOUT)
+    unknown.query_params[LESSON_PARAM] = "no-such-lesson"
+    unknown.run()
+    assert lesson_title(unknown).endswith(SECTIONS[0].title)
+
+
+def test_hiding_the_lesson_keeps_the_picker_and_progress() -> None:
+    app = open_lessons()
+    app.toggle(key=SHOW_LESSON_KEY).set_value(False).run()
+    assert [item.value for item in app.subheader] == ["Lessons"]
+    assert app.get("progress")
+    assert any("lesson is hidden" in text for text in captions(app))
+    assert not app.button
+
+    app.button_group(key=LESSON_KEY).set_value("neuron").run()
+    assert app.toggle(key=SHOW_LESSON_KEY).value is True
+    assert lesson_title(app).endswith(SECTION_BY_KEY["neuron"].title)
 
 
 def test_progress_counts_completed_exercises() -> None:
@@ -184,22 +256,24 @@ def test_progress_counts_completed_exercises() -> None:
 
 def test_exercise_checkbox_persists_across_lessons() -> None:
     app = open_lessons()
-    first, second = SECTIONS[0].key, SECTIONS[1].key
+    first, second = SECTIONS[0], SECTIONS[1]
     total = sum(len(section.exercise_items()) for section in SECTIONS)
     assert f"0 of {total} exercises marked done." in captions(app)
 
-    app.checkbox(key=f"done-{first}").check().run()
-    assert app.session_state[DONE_KEY] == {first}
+    app.checkbox(key=f"done-{first.key}").check().run()
+    assert app.session_state[DONE_KEY] == {first.key}
     assert f"1 of {total} exercises marked done." in captions(app)
-    assert app.expander[0].label.startswith("✓ ")
+    assert app.button_group(key=LESSON_KEY).options[0] == f"1 {first.short} ✓"
 
-    app.checkbox(key=f"done-{second}").check().run()
-    assert app.checkbox(key=f"done-{first}").value is True
-    assert app.session_state[DONE_KEY] == {first, second}
+    app.button(key="lesson-next").click().run()
+    app.checkbox(key=f"done-{second.key}").check().run()
+    assert app.session_state[DONE_KEY] == {first.key, second.key}
 
-    app.checkbox(key=f"done-{first}").uncheck().run()
-    assert app.session_state[DONE_KEY] == {second}
-    assert app.checkbox(key=f"done-{second}").value is True
+    app.button(key="lesson-previous").click().run()
+    assert app.checkbox(key=f"done-{first.key}").value is True
+    app.checkbox(key=f"done-{first.key}").uncheck().run()
+    assert app.session_state[DONE_KEY] == {second.key}
+    assert f"1 of {total} exercises marked done." in captions(app)
 
 
 def test_exercise_answer_is_inside_a_popover() -> None:
