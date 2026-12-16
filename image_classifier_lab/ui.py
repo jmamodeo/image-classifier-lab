@@ -15,14 +15,13 @@ import torch
 from matplotlib.figure import Figure
 from PIL import Image, ImageOps
 
-from image_classifier_lab.coreml import Export, Precision, export_model
+from image_classifier_lab.coreml import Precision
 from image_classifier_lab.data import (
     MAX_CLASSES,
     MIN_CLASSES,
     MIN_IMAGES_PER_CLASS,
     LabeledImages,
     SplitData,
-    fingerprint_groups,
     image_to_model_input,
     open_uploaded_file,
     split_dataset,
@@ -36,16 +35,15 @@ from image_classifier_lab.examples import (
 )
 from image_classifier_lab.explanations import CONCEPTS
 from image_classifier_lab.hardware import detect_hardware, inference_configuration
-from image_classifier_lab.insights import summarize_training
+from image_classifier_lab.hardware_download import render_hardware_download
 from image_classifier_lab.lesson_ui import (
+    LESSONS_ANCHOR,
     LabSnapshot,
-    append_run,
     render_curriculum,
-    render_run_log,
-    render_verification,
-    run_log,
+    timing_columns,
+    training_columns,
 )
-from image_classifier_lab.measure import format_bytes, make_run_record, summarize_timing
+from image_classifier_lab.measure import RunRecord, make_run_record
 from image_classifier_lab.model import LearningMode
 from image_classifier_lab.plots import plot_confusion, plot_history, plot_probabilities
 from image_classifier_lab.training import (
@@ -60,7 +58,6 @@ from image_classifier_lab.training import (
     MAX_BATCH_SIZE,
     MAX_EPOCHS,
     MIN_BATCH_SIZE,
-    TRAINING_DEVICE_LABELS,
     TrainResult,
     predict_probabilities,
     resolve_batching,
@@ -70,8 +67,14 @@ from image_classifier_lab.training import (
 THUMBNAIL_LIMIT = 10
 THUMBNAIL_PIXELS = 128
 THUMBNAIL_WIDTH = 60
+TEST_PREVIEW_WIDTH = 240
 CARD_COLUMNS = (2, 3)
 RESULT_TABS = ("Training curves", "Confusion matrix", "Per-class accuracy")
+TRAINING_RUNS_KEY = "training_runs"
+TESTING_RUNS_KEY = "testing_runs"
+TRAINING_ANCHOR = "training"
+TESTING_ANCHOR = "testing"
+_RUN_LIMIT = 8
 UPLOAD_TYPES = ["png", "jpg", "jpeg", "webp", "bmp"]
 SOURCE_LABELS = {
     "shapes": "Built-in shapes",
@@ -101,7 +104,6 @@ class Settings:
     seed: int
     inference_backend: str | None
     precision: Precision
-    coreml_reason: str | None
 
     @property
     def val_fraction(self) -> float:
@@ -116,13 +118,24 @@ class Artifact:
     class_names: tuple[str, ...]
     result: TrainResult
     device: str
-    signature: tuple[object, ...]
-    summary: tuple[str, ...]
     mode: LearningMode
-    train_size: int
-    val_size: int
-    details: str
     val_images: tuple[Image.Image, ...]
+    run_id: int
+    record: RunRecord
+
+
+@dataclass(frozen=True)
+class TestingRun:
+    run_id: int
+    training_run_id: int
+    filename: str
+    image: Image.Image
+    class_names: tuple[str, ...]
+    probabilities: tuple[float, ...]
+
+    @property
+    def winner(self) -> int:
+        return max(range(len(self.probabilities)), key=self.probabilities.__getitem__)
 
 
 APP_TITLE = "Lessons in AI from an Image Classifier"
@@ -131,19 +144,13 @@ WELCOME_TITLE = "Welcome to Image Classifier Lab"
 _CARD_HEADER = (
     '[class*="st-key-class_card_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-remove_"])'
 )
-# The classifier and history are drawn as cards: keyed containers get an ``st-key-`` class.
+# Keyed containers get an ``st-key-`` class for styling the workspace cards.
 _STYLES = f"""
 <style>
 h1#welcome-to-image-classifier-lab {{
     font-family: Georgia, serif;
     font-style: italic;
     font-weight: 700;
-}}
-.st-key-lesson-next,
-.st-key-lesson-next .stButton {{
-    display: flex;
-    justify-content: flex-end;
-    width: 100%;
 }}
 .st-key-hardware-backward,
 .st-key-hardware-forward,
@@ -182,22 +189,27 @@ h1#welcome-to-image-classifier-lab {{
 .st-key-sidebar-training-options [data-testid="stWidgetLabel"] > span:last-child {{
     margin-left: auto;
 }}
-.st-key-classifier-app,
-.st-key-run-history {{
+.st-key-training-card,
+.st-key-testing-card {{
     gap: 0;
     margin-top: 0.75rem;
     border: 1px solid rgba(23, 32, 42, 0.14);
     border-radius: 14px;
     box-shadow: 0 1px 2px rgba(23, 32, 42, 0.05), 0 22px 48px -22px rgba(23, 32, 42, 0.35);
 }}
+.st-key-training-card [data-testid="stHtml"] h4,
+.st-key-testing-card [data-testid="stHtml"] h4 {{
+    font-size: 1.125rem;
+    font-weight: 600;
+}}
 .st-key-app-toolbar,
 .st-key-app-data,
 .st-key-app-train,
 .st-key-app-results,
-.st-key-app-predict,
-.st-key-app-export,
-.st-key-history-records,
-.st-key-history-details {{
+.st-key-training-history,
+.st-key-testing-images,
+.st-key-testing-history,
+.st-key-testing-results {{
     padding: 1rem 1.25rem 1.15rem;
     border-top: 1px solid rgba(23, 32, 42, 0.09);
 }}
@@ -208,44 +220,8 @@ h1#welcome-to-image-classifier-lab {{
     border-radius: 13px 13px 0 0;
     background: rgba(23, 32, 42, 0.03);
 }}
-.st-key-history-records {{
+.st-key-testing-images {{
     border-top: none;
-}}
-.st-key-run-history [data-testid="stTable"] {{
-    overflow-x: auto;
-}}
-.ic-history-empty {{
-    min-height: 12rem;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.55rem;
-    text-align: center;
-}}
-.ic-history-empty-icon {{
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 3.25rem;
-    height: 3.25rem;
-    border-radius: 1rem;
-    background: #eaf1f8;
-    color: #3a6b96;
-}}
-.ic-history-empty-icon svg {{
-    width: 1.65rem;
-    height: 1.65rem;
-}}
-.ic-history-empty-title {{
-    color: #253e53;
-    font-weight: 600;
-}}
-.ic-history-empty-description {{
-    max-width: 24rem;
-    color: #667787;
-    font-size: 0.875rem;
-    line-height: 1.5;
 }}
 .ic-head {{
     display: flex;
@@ -386,14 +362,13 @@ def main() -> None:
 
 
 def _render_workspace(settings: Settings) -> LabSnapshot:
-    """The classifier, framed as a card, with the run history card below it."""
-    st.subheader("Classifier")
-    st.caption(
-        "Pick training images, then train ResNet-18 with the sidebar settings. "
-        "Results, a test image, and Core ML export appear after training."
-    )
-    with st.container(key="classifier-app"):
+    """Render both cards and pass the selected training run to the lessons."""
+    st.subheader("Training", anchor=TRAINING_ANCHOR)
+    st.caption("Pick training images, then train ResNet-18 with the sidebar settings.")
+    runs: tuple[Artifact, ...] = st.session_state.get(TRAINING_RUNS_KEY, ())
+    with st.container(key="training-card"):
         with _section("app-toolbar"):
+            _card_heading("training-images", "Images")
             source = _source_picker()
         with _section("app-data"):
             groups = _render_training_data(source)
@@ -403,11 +378,12 @@ def _render_workspace(settings: Settings) -> LabSnapshot:
         problem: tuple[str, str] | None = None
         if groups is not None:
             split, problem = _try_split(groups, settings)
-        batch_note = _batch_note(split, settings) if split is not None else None
-        if isinstance(batch_note, str) and batch_note.startswith("error:"):
-            problem = ("error", batch_note.removeprefix("error:"))
-            split = None
-            batch_note = None
+        if split is not None:
+            try:
+                resolve_batching(len(split.train_images), settings.batch_size, batchnorm=True)
+            except TrainingError as exc:
+                problem = ("error", str(exc))
+                split = None
 
         with _section("app-train"):
             status, action = st.columns((3, 1), vertical_alignment="center")
@@ -421,25 +397,39 @@ def _render_workspace(settings: Settings) -> LabSnapshot:
                     disabled=split is None,
                     key="train_model",
                 )
-            if clicked and split is not None and groups is not None:
-                artifact = _run_training(split, groups, settings, batch_note)
+            if clicked and split is not None:
+                run_id = runs[0].run_id + 1 if runs else 1
+                artifact = _run_training(split, settings, run_id)
                 if artifact is not None:
-                    st.session_state.artifact = artifact
-                    st.session_state.coreml_exports = {}
-                    st.session_state.coreml_benchmarks = {}
+                    runs = (artifact, *runs)[:_RUN_LIMIT]
+                    st.session_state[TRAINING_RUNS_KEY] = runs
+                    _prune_run_caches(runs)
 
-        stored = st.session_state.get("artifact")
-        trained = stored if isinstance(stored, Artifact) else None
-        signature = _signature(settings, groups)
-        if trained is not None:
-            with _section("app-results"):
-                _render_results(trained, signature)
-            with _section("app-predict"):
-                _render_prediction(trained)
-            with _section("app-export"):
-                _render_export(trained, settings.precision, settings.coreml_reason)
+        records = tuple(run.record for run in runs)
+        with _section("training-history"):
+            _card_heading("training-history", "History")
+            trained = None
+            if runs:
+                row = _history_row(
+                    "training",
+                    [run.run_id for run in runs],
+                    {**training_columns(records), **timing_columns(records)},
+                )
+                trained = runs[row]
+            else:
+                st.caption("No training runs yet. Train a model to add one.")
+        with _section("app-results"):
+            _card_heading("training-results", "Results")
+            if trained is None:
+                st.caption("Training results appear here after the first successful run.")
+            else:
+                st.caption(
+                    f"Run {trained.run_id} · {trained.mode.title} · "
+                    f"{_count(len(trained.result.history), 'epoch')}"
+                )
+                _render_results(trained)
 
-    _render_run_history(trained)
+    _render_testing(trained)
     return LabSnapshot(
         class_count=class_count,
         source=str(source),
@@ -449,11 +439,36 @@ def _render_workspace(settings: Settings) -> LabSnapshot:
         seed=settings.seed,
         device_label=settings.device_label,
         device=settings.device,
-        signature=signature,
         trained=trained,
         inference_backend=settings.inference_backend,
         precision=settings.precision,
+        training_records=records,
     )
+
+
+def _history_row(
+    key: str, run_ids: Sequence[int], columns: dict[str, Sequence[str | int | float]]
+) -> int:
+    st.caption("Newest first. Select a row to view its results.")
+    # A new run changes the widget identity so an old selected row index cannot carry over.
+    event = st.dataframe(
+        {"Run": run_ids, **columns},
+        key=f"{key}-history-table-{run_ids[0]}",
+        hide_index=True,
+        on_select="rerun",
+        selection_mode="single-row-required",
+        selection_default={"selection": {"rows": [0]}},
+    )
+    return event.selection.rows[0]
+
+
+def _prune_run_caches(runs: Sequence[Artifact]) -> None:
+    retained = {run.run_id for run in runs}
+    for cache in ("coreml_exports", "inference_timings"):
+        entries = st.session_state.get(cache, {})
+        for key in tuple(entries):
+            if key[0] not in retained:
+                del entries[key]
 
 
 @contextmanager
@@ -469,6 +484,10 @@ def _section_head(label: str, meta: str = "") -> str:
         f'<div class="ic-head"><span class="ic-label">{html.escape(label)}</span>'
         f'<span class="ic-meta">{html.escape(meta)}</span></div>'
     )
+
+
+def _card_heading(anchor: str, label: str) -> None:
+    st.html(f'<h4 id="{html.escape(anchor)}">{html.escape(label)}</h4>')
 
 
 def _source_picker() -> str:
@@ -523,41 +542,6 @@ def _render_train_status(
         )
 
 
-def _render_run_history(trained: Artifact | None) -> None:
-    """An always-visible history card with run measurements."""
-    st.subheader("History")
-    st.caption(
-        "Your recent runs from this session, side by side, to compare how settings "
-        "change accuracy and speed."
-    )
-    with st.container(key="run-history"):
-        with _section("history-records"):
-            if run_log():
-                render_run_log()
-            else:
-                st.markdown(
-                    '<div class="ic-history-empty">'
-                    '<div class="ic-history-empty-icon" aria-hidden="true">'
-                    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-                    'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
-                    '<circle cx="12" cy="12" r="9"></circle>'
-                    '<path d="M12 7v5l3 2"></path></svg></div>'
-                    '<div class="ic-history-empty-title">No runs yet</div>'
-                    '<div class="ic-history-empty-description">'
-                    "Each model you train appears here with its settings, accuracy, "
-                    "and timing.</div></div>",
-                    unsafe_allow_html=True,
-                )
-        if trained is not None:
-            with _section("history-details"):
-                _render_run_notes(trained)
-                st.markdown("**Trying an image**")
-                st.caption(
-                    "Resize and normalize only, the same path as validation. No flip and no "
-                    "rotation. " + CONCEPTS["confidence"].summary
-                )
-
-
 def _ensure_state() -> None:
     if "class_ids" not in st.session_state:
         st.session_state.class_ids = [1, 2, 3]
@@ -572,10 +556,17 @@ def _slot_count(source: str) -> int:
 
 def _sidebar() -> Settings:
     concepts = CONCEPTS
+    st.sidebar.header("Outline")
+    sections = (
+        ("Lessons", LESSONS_ANCHOR),
+        ("Training", TRAINING_ANCHOR),
+        ("Testing", TESTING_ANCHOR),
+    )
+    links = "".join(f'<li><a href="#{anchor}">{label}</a></li>' for label, anchor in sections)
+    st.sidebar.html(f'<nav aria-label="Outline"><ul>{links}</ul></nav>')
     st.sidebar.header("Settings")
     st.sidebar.caption(
-        "Training changes apply on your next run; inference hardware controls "
-        "Lesson 8 measurements."
+        "Training changes apply on your next run; Testing hardware controls Lesson 8 measurements."
     )
     hardware = detect_hardware()
     with st.sidebar.container(border=True, key="hardware-panel"):
@@ -606,7 +597,7 @@ def _sidebar() -> Settings:
         )
         with st.container(key="hardware-forward"):
             if coreml_reason is None:
-                st.markdown("**Inference**")
+                st.markdown("**Testing**")
                 cpu_selected = st.checkbox("CPU", value=True, key="inference-cpu")
                 neural_available = hardware.apple_silicon and neural_engine.available
                 with st.container(key="hardware-inference-neural"):
@@ -630,7 +621,7 @@ def _sidebar() -> Settings:
                 )
             else:
                 inference_backend = st.radio(
-                    "Inference",
+                    "Testing",
                     options=tuple(devices),
                     format_func=devices.__getitem__,
                     key="inference-device",
@@ -652,6 +643,8 @@ def _sidebar() -> Settings:
                 options=("float32", "float16"),
                 key="coreml_precision",
             )
+
+        render_hardware_download()
 
     mode = st.sidebar.selectbox(
         "Learning mode",
@@ -736,7 +729,6 @@ def _sidebar() -> Settings:
         seed=seed,
         inference_backend=inference_backend,
         precision=precision,
-        coreml_reason=coreml_reason,
     )
 
 
@@ -923,20 +915,7 @@ def _try_split(
         return None, ("error", str(exc))
 
 
-def _batch_note(split: SplitData, settings: Settings) -> str | None:
-    try:
-        plan = resolve_batching(len(split.train_images), settings.batch_size, batchnorm=True)
-    except TrainingError as exc:
-        return f"error:{exc}"
-    return plan.note
-
-
-def _run_training(
-    split: SplitData,
-    groups: list[LabeledImages],
-    settings: Settings,
-    batch_note: str | None,
-) -> Artifact | None:
+def _run_training(split: SplitData, settings: Settings, run_id: int) -> Artifact | None:
     progress = st.progress(0.0, text=_prepare_text(settings))
 
     def on_epoch(history: tuple) -> None:
@@ -975,8 +954,15 @@ def _run_training(
         raise
 
     progress.progress(1.0, text="Training finished.")
-    append_run(
-        make_run_record(
+    return Artifact(
+        model=model,
+        class_names=split.class_names,
+        result=result,
+        device=settings.device,
+        mode=settings.mode,
+        val_images=split.val_images,
+        run_id=run_id,
+        record=make_run_record(
             result,
             mode=settings.mode.title,
             learning_rate=settings.learning_rate,
@@ -985,28 +971,7 @@ def _run_training(
             augment=settings.augment,
             device_label=settings.device_label,
             seed=settings.seed,
-        )
-    )
-    summary = summarize_training(
-        result.history,
-        mode=settings.mode,
-        trainable=result.trainable_parameters,
-        total=result.total_parameters,
-        train_size=len(split.train_images),
-        val_size=len(split.val_images),
-    )
-    return Artifact(
-        model=model,
-        class_names=split.class_names,
-        result=result,
-        device=settings.device,
-        signature=_signature(settings, groups) or (),
-        summary=summary,
-        mode=settings.mode,
-        train_size=len(split.train_images),
-        val_size=len(split.val_images),
-        details=_details(settings, batch_note),
-        val_images=split.val_images,
+        ),
     )
 
 
@@ -1027,51 +992,8 @@ def _is_download_error(exc: BaseException) -> bool:
     return any(token in message for token in tokens)
 
 
-def _details(settings: Settings, batch_note: str | None) -> str:
-    augment = "augmentation on" if settings.augment else "augmentation off"
-    shuffle = "shuffle on" if settings.shuffle else "shuffle off"
-    text = (
-        f"{settings.mode.title} · {settings.device_label} · Adam learning rate "
-        f"{settings.learning_rate:.4g} · batch {settings.batch_size} · "
-        f"{settings.epochs} epochs · seed {settings.seed} · {augment} · {shuffle} · "
-        f"{settings.val_percent}% holdout requested"
-    )
-    if batch_note:
-        return f"{text}. {batch_note}"
-    return text
-
-
-def _signature(
-    settings: Settings,
-    groups: list[LabeledImages] | None,
-) -> tuple[object, ...] | None:
-    if groups is None:
-        return None
-    return (
-        settings.mode.value,
-        settings.device,
-        round(float(settings.learning_rate), 6),
-        int(settings.batch_size),
-        int(settings.epochs),
-        int(settings.val_percent),
-        bool(settings.shuffle),
-        bool(settings.augment),
-        int(settings.seed),
-        fingerprint_groups(groups),
-    )
-
-
-def _render_results(artifact: Artifact, signature: tuple[object, ...] | None) -> None:
+def _render_results(artifact: Artifact) -> None:
     history = artifact.result.history
-    st.markdown(
-        _section_head("Results", f"{artifact.mode.title} · {_count(len(history), 'epoch')}"),
-        unsafe_allow_html=True,
-    )
-    if signature != artifact.signature:
-        st.warning(
-            "Showing the previous run. The images or settings have changed, so train again "
-            "before reading this as the current setup."
-        )
     _render_metrics(artifact)
     curves, confusion, per_class = st.tabs(RESULT_TABS)
     with curves:
@@ -1098,56 +1020,6 @@ def _render_metrics(artifact: Artifact) -> None:
         column.metric(label, value, border=True)
 
 
-def _render_run_notes(artifact: Artifact) -> None:
-    """How to read the Results section. Shown under the hood, not in the frame."""
-    st.markdown("**How the run went**")
-    st.caption(artifact.details)
-    timing_line = _timing_line(artifact)
-    if timing_line:
-        st.caption(timing_line)
-    for paragraph in artifact.summary:
-        st.write(paragraph)
-    if artifact.mode is LearningMode.NOVEL:
-        st.caption(
-            "From Scratch mode refreshes BatchNorm statistics from the training images before "
-            "scoring the holdout, so validation matches the normalization a new photo will "
-            "see. Training accuracy is still measured batch by batch."
-        )
-    else:
-        st.caption(
-            "Pretrained mode keeps the backbone, including its BatchNorm statistics, fixed. "
-            "Only the final layer changes."
-        )
-    st.caption(
-        "Loss is the mean cross-entropy per image. Accuracy is the fraction labeled correctly. "
-        "The Results chart puts training and validation on shared axes, so a gap is easy to see."
-    )
-    st.caption(
-        "In the confusion matrix, rows are the true class and columns are the predicted class. "
-        "Per-class accuracy counts how many held-out images of each class the model labeled "
-        "correctly."
-    )
-
-
-def _timing_line(artifact: Artifact) -> str:
-    """Wall-clock line for the run. Empty when the timer did not move."""
-    timing = summarize_timing(artifact.result.history)
-    if timing.images_per_second is None:
-        return ""
-    name = TRAINING_DEVICE_LABELS.get(artifact.device, artifact.device)
-    text = (
-        f"Measured on {name}: the training pass averaged {timing.mean_train_seconds:.2f} s "
-        f"per epoch, {timing.images_per_second:.1f} images/s. That includes loading the "
-        "images and the optimizer step, and it leaves out the validation pass."
-    )
-    if timing.peak_memory_bytes:
-        text += (
-            " Peak CUDA memory on the training side of an epoch: "
-            f"{format_bytes(timing.peak_memory_bytes)}."
-        )
-    return text
-
-
 def _render_class_table(artifact: Artifact) -> None:
     names: list[str] = []
     supports: list[int] = []
@@ -1170,56 +1042,66 @@ def _render_class_table(artifact: Artifact) -> None:
     )
 
 
-def _render_export(artifact: Artifact, precision: Precision, reason: str | None) -> None:
-    st.markdown(_section_head("Export", f"Core ML · {precision}"), unsafe_allow_html=True)
-    key = (artifact.signature, precision)
-    exports = st.session_state.setdefault("coreml_exports", {})
-    convert_column, download_column = st.columns((1, 1.25), vertical_alignment="center")
-    with convert_column:
-        clicked = st.button(
-            "Convert to Core ML",
-            icon=":material/sync:",
-            help="Precision is set under Hardware in the sidebar.",
-        )
-    if clicked and key not in exports:
-        try:
-            with st.spinner("Converting the model to Core ML..."):
-                exports[key] = export_model(
-                    artifact.model, artifact.class_names, artifact.val_images, precision
-                )
-        except Exception as exc:
-            st.error(f"Could not convert the model to Core ML: {exc}")
-    exported = exports.get(key)
-    if isinstance(exported, Export):
-        with download_column:
-            st.download_button(
-                "Download Core ML package",
-                exported.zip_bytes,
-                file_name="image-classifier-lab.mlpackage.zip",
-                mime="application/zip",
-                icon=":material/download:",
+def _render_testing(trained: Artifact | None) -> None:
+    st.subheader("Testing", anchor=TESTING_ANCHOR)
+    st.caption("Classify an image with the model selected in Training History.")
+    runs: tuple[TestingRun, ...] = st.session_state.get(TESTING_RUNS_KEY, ())
+    with st.container(key="testing-card"):
+        with _section("testing-images"):
+            _card_heading("testing-images", "Images")
+            if trained is None:
+                st.info("Train a model before testing an image.")
+            else:
+                st.caption(f"Using training run {trained.run_id} · {trained.mode.title}")
+            upload = st.file_uploader(
+                "Image to classify",
+                type=UPLOAD_TYPES,
+                key="prediction_file",
+                disabled=trained is None,
             )
-        st.write(f"Package size ({precision}): {format_bytes(exported.size_bytes)}")
-        render_verification(exported)
-    if reason:
-        st.info(f"{reason} You can still convert and download the package.")
+            clicked = st.button(
+                "Test image",
+                key="test_image",
+                type="primary",
+                disabled=upload is None or trained is None,
+            )
+            if clicked and upload is not None and trained is not None:
+                run_id = runs[0].run_id + 1 if runs else 1
+                run = _test_image(run_id, trained, upload.name, upload.getvalue())
+                if run is not None:
+                    runs = (run, *runs)[:_RUN_LIMIT]
+                    st.session_state[TESTING_RUNS_KEY] = runs
+        with _section("testing-history"):
+            _card_heading("testing-history", "History")
+            selected = None
+            if runs:
+                row = _history_row(
+                    "testing",
+                    [run.run_id for run in runs],
+                    {
+                        "Image": [run.filename for run in runs],
+                        "Training run": [run.training_run_id for run in runs],
+                        "Prediction": [run.class_names[run.winner] for run in runs],
+                        "Confidence": [f"{run.probabilities[run.winner]:.1%}" for run in runs],
+                    },
+                )
+                selected = runs[row]
+            else:
+                st.caption("No testing runs yet. Use Test image to add one.")
+        with _section("testing-results"):
+            _card_heading("testing-results", "Results")
+            if selected is None:
+                st.caption("Predictions appear here after the first successful test.")
+            else:
+                _render_prediction(selected)
 
 
-def _render_prediction(artifact: Artifact) -> None:
-    st.markdown(_section_head("Try an image"), unsafe_allow_html=True)
-    upload = st.file_uploader(
-        "Image to classify",
-        type=UPLOAD_TYPES,
-        key="prediction_file",
-        label_visibility="collapsed",
-    )
-    if upload is None:
-        return
+def _test_image(run_id: int, artifact: Artifact, filename: str, data: bytes) -> TestingRun | None:
     try:
-        image = open_uploaded_file(upload.getvalue(), upload.name)
+        image = open_uploaded_file(data, filename)
     except DatasetError as exc:
         st.error(str(exc))
-        return
+        return None
     try:
         probabilities = predict_probabilities(
             artifact.model,
@@ -1227,20 +1109,30 @@ def _render_prediction(artifact: Artifact) -> None:
             artifact.device,
         )
     except RuntimeError as exc:
-        st.error(f"Could not run the model on {artifact.device}. Train again. ({exc})")
-        return
+        st.error(f"Could not run the model on {artifact.device}. ({exc})")
+        return None
     if len(probabilities) != len(artifact.class_names):
         st.error("The saved model does not match these classes. Train again.")
-        return
-    winner = max(range(len(probabilities)), key=probabilities.__getitem__)
-    percent = probabilities[winner] * 100
+        return None
+    image.thumbnail((TEST_PREVIEW_WIDTH * 2, TEST_PREVIEW_WIDTH * 2))
+    return TestingRun(
+        run_id, artifact.run_id, filename, image, artifact.class_names, tuple(probabilities)
+    )
+
+
+def _render_prediction(run: TestingRun) -> None:
+    st.caption(f"Test {run.run_id} · {run.filename} · Training run {run.training_run_id}")
     left, right = st.columns((1, 1.3), gap="large", vertical_alignment="center")
     with left, st.container(key="prediction-result"):
-        st.image(image, width=240)
-        st.markdown(f"**{artifact.class_names[winner]}**")
-        st.markdown(f"{percent:.1f}% confidence")
+        st.image(run.image, width=TEST_PREVIEW_WIDTH)
+        st.markdown(f"**{run.class_names[run.winner]}**")
+        st.markdown(f"{run.probabilities[run.winner]:.1%} confidence")
     with right:
-        _show_figure(plot_probabilities(artifact.class_names, probabilities))
+        _show_figure(plot_probabilities(run.class_names, run.probabilities))
+    st.caption(
+        "Testing resizes and normalizes the image, just like validation. "
+        + CONCEPTS["confidence"].summary
+    )
 
 
 def _show_figure(figure: Figure) -> None:

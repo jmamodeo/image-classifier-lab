@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
+from PIL import Image
 from streamlit.testing.v1 import AppTest
 
 from image_classifier_lab import lesson_ui
@@ -11,8 +14,6 @@ from image_classifier_lab.lesson_ui import (
     DONE_KEY,
     LESSON_KEY,
     LESSON_PARAM,
-    RUN_LOG_KEY,
-    SHOW_LESSON_KEY,
     LabSnapshot,
     jump_script,
 )
@@ -27,7 +28,7 @@ CLASS_NAMES = ("circle", "square", "triangle")
 class FakeRun:
     """A finished run with a real, untrained model. No training happens."""
 
-    def __init__(self, mode: LearningMode, signature: tuple[object, ...]) -> None:
+    def __init__(self, mode: LearningMode) -> None:
         self.model = create_model(3, mode, weights=None)
         self.class_names = CLASS_NAMES
         self.result = TrainResult(
@@ -38,15 +39,14 @@ class FakeRun:
             total_parameters=20,
         )
         self.device = "cpu"
-        self.signature = signature
         self.mode = mode
-        self.details = "details"
+        self.run_id = 1
+        self.val_images: tuple[Image.Image, ...] = ()
 
 
 def snapshot(
     trained: FakeRun | None = None,
     *,
-    signature: tuple[object, ...] | None = (1,),
     mode: LearningMode = LearningMode.NOVEL,
     batch_size: int = 4,
 ) -> LabSnapshot:
@@ -59,7 +59,6 @@ def snapshot(
         seed=0,
         device_label="CPU",
         device="cpu",
-        signature=signature,
         trained=trained,
         inference_backend="cpu",
         precision="float32",
@@ -101,10 +100,10 @@ def section_script(lab, page):  # noqa: ANN001
     _render_section(SECTION_BY_KEY[page], lab)
 
 
-def run_log_script() -> None:
+def run_log_script(records=()) -> None:
     from image_classifier_lab.lesson_ui import render_run_log
 
-    render_run_log()
+    render_run_log(records)
 
 
 def open_lessons(lab: LabSnapshot | None = None, page: str | None = None) -> AppTest:
@@ -126,30 +125,23 @@ def test_every_lesson_renders(section: object) -> None:
     key = section.key  # type: ignore[attr-defined]
     app = open_lessons(page=key)
     assert not app.exception
-    assert app.subheader[0].value.endswith(section.title)  # type: ignore[attr-defined]
+    assert "**Learning objectives**" in [item.value for item in app.markdown]
     assert app.checkbox(key=f"done-{key}").value is False
 
 
 @pytest.mark.parametrize("mode", [LearningMode.NOVEL, LearningMode.TRANSFER])
 def test_lessons_that_read_a_run_describe_its_filters_and_matrix(mode: LearningMode) -> None:
-    lab = snapshot(FakeRun(mode, (1,)), mode=mode)
+    sidebar_mode = LearningMode.TRANSFER if mode is LearningMode.NOVEL else LearningMode.NOVEL
+    lab = snapshot(FakeRun(mode), mode=sidebar_mode)
     filters = open_lessons(lab, "convolutions")
     assert not filters.exception
-    assert any(f"latest {mode.title} run" in text for text in captions(filters))
-    assert not any("sidebar has changed" in text for text in captions(filters))
+    assert any(f"selected {mode.title} run" in text for text in captions(filters))
+    assert not any("different images or settings" in text for text in captions(filters))
 
     evaluation = open_lessons(lab, "evaluation")
     assert not evaluation.exception
-    assert "**Your latest run**" in [item.value for item in evaluation.markdown]
+    assert "**Selected training run**" in [item.value for item in evaluation.markdown]
     assert not evaluation.warning
-
-
-def test_stale_run_is_flagged_in_the_lessons() -> None:
-    lab = snapshot(FakeRun(LearningMode.NOVEL, (1,)), signature=(2,))
-    assert any(
-        "sidebar has changed" in text for text in captions(open_lessons(lab, "convolutions"))
-    )
-    assert open_lessons(lab, "evaluation").warning
 
 
 def test_evaluation_lesson_asks_for_a_run_when_there_is_none() -> None:
@@ -158,7 +150,7 @@ def test_evaluation_lesson_asks_for_a_run_when_there_is_none() -> None:
 
 
 def test_a_model_without_conv1_falls_back_to_the_random_filters() -> None:
-    lab = snapshot(FakeRun(LearningMode.NOVEL, (1,)))
+    lab = snapshot(FakeRun(LearningMode.NOVEL))
     del lab.trained.model.conv1  # type: ignore[union-attr]
     app = open_lessons(lab, "convolutions")
     assert not app.exception
@@ -172,43 +164,37 @@ def test_batch_size_that_cannot_run_is_reported_in_the_epoch_lesson() -> None:
 
 
 def lesson_title(app: AppTest) -> str:
-    """The heading of the one lesson on the page: the subheader after "Lessons"."""
-    return str(app.subheader[1].value)
+    return next(str(item.value) for item in app.markdown if item.value.startswith("#### "))
 
 
-def button_keys(app: AppTest) -> list[str]:
-    return [str(button.key) for button in app.button]
-
-
-def test_reader_opens_on_the_first_lesson_only() -> None:
+def test_reader_displays_the_first_lesson_without_collapse_controls() -> None:
     app = open_lessons()
     assert not app.exception
     assert not app.expander
+    assert lesson_title(app).endswith(SECTIONS[0].title)
     picker = app.button_group(key=LESSON_KEY)
     assert picker.value == SECTIONS[0].key
     assert picker.options == [f"{section.number} {section.short}" for section in SECTIONS]
-    assert lesson_title(app).endswith(SECTIONS[0].title)
     assert [item.key for item in app.checkbox] == [f"done-{SECTIONS[0].key}"]
-    assert button_keys(app) == ["lesson-next"]
-    assert app.toggle(key=SHOW_LESSON_KEY).value is True
-    assert not app.get("iframe")
+    assert not app.button
+    assert not app.toggle
+    assert not app.get("html") and not app.get("iframe")
+    assert not any("The settings stay in the sidebar." in text for text in captions(app))
 
 
-def test_next_and_previous_move_one_lesson_and_jump_to_its_top() -> None:
+def test_picker_replaces_bottom_navigation_and_jumps_to_the_lesson_top() -> None:
     app = open_lessons()
-    app.button(key="lesson-next").click().run()
+    app.button_group(key=LESSON_KEY).set_value(SECTIONS[1].key).run()
     assert lesson_title(app).endswith(SECTIONS[1].title)
-    assert app.button_group(key=LESSON_KEY).value == SECTIONS[1].key
-    assert app.query_params[LESSON_PARAM] == SECTIONS[1].key
-    assert button_keys(app) == ["lesson-previous", "lesson-next"]
-    assert [item.proto.srcdoc for item in app.get("iframe")] == [jump_script(1)]
-
-    app.run()
-    assert not app.get("iframe")
-
-    app.button(key="lesson-previous").click().run()
+    assert not app.button
+    app.button_group(key=LESSON_KEY).set_value(SECTIONS[0].key).run()
     assert lesson_title(app).endswith(SECTIONS[0].title)
-    assert [item.proto.srcdoc for item in app.get("iframe")] == [jump_script(2)]
+    assert app.button_group(key=LESSON_KEY).value == SECTIONS[0].key
+    assert app.query_params[LESSON_PARAM] == SECTIONS[0].key
+    if frames := app.get("iframe"):
+        assert [item.proto.srcdoc for item in frames] == [jump_script(2, in_iframe=True)]
+    else:
+        assert [item.proto.body for item in app.get("html")] == [jump_script(2)]
 
 
 def test_the_picker_and_the_address_choose_the_lesson() -> None:
@@ -225,26 +211,13 @@ def test_the_picker_and_the_address_choose_the_lesson() -> None:
     linked.query_params[LESSON_PARAM] = "hardware"
     linked.run()
     assert lesson_title(linked).endswith(SECTION_BY_KEY["hardware"].title)
-    assert "lesson-previous" in button_keys(linked)
-    assert "lesson-next" not in button_keys(linked)
+    assert not linked.expander
+    assert linked.checkbox(key="done-hardware").value is False
 
     unknown = AppTest.from_function(curriculum_script, args=(snapshot(),), default_timeout=TIMEOUT)
     unknown.query_params[LESSON_PARAM] = "no-such-lesson"
     unknown.run()
     assert lesson_title(unknown).endswith(SECTIONS[0].title)
-
-
-def test_hiding_the_lesson_keeps_the_picker_and_progress() -> None:
-    app = open_lessons()
-    app.toggle(key=SHOW_LESSON_KEY).set_value(False).run()
-    assert [item.value for item in app.subheader] == ["Lessons"]
-    assert app.get("progress")
-    assert any("lesson is hidden" in text for text in captions(app))
-    assert not app.button
-
-    app.button_group(key=LESSON_KEY).set_value("neuron").run()
-    assert app.toggle(key=SHOW_LESSON_KEY).value is True
-    assert lesson_title(app).endswith(SECTION_BY_KEY["neuron"].title)
 
 
 def test_progress_counts_completed_exercises() -> None:
@@ -265,11 +238,11 @@ def test_exercise_checkbox_persists_across_lessons() -> None:
     assert f"1 of {total} exercises marked done." in captions(app)
     assert app.button_group(key=LESSON_KEY).options[0] == f"1 {first.short} ✓"
 
-    app.button(key="lesson-next").click().run()
+    app.button_group(key=LESSON_KEY).set_value(second.key).run()
     app.checkbox(key=f"done-{second.key}").check().run()
     assert app.session_state[DONE_KEY] == {first.key, second.key}
 
-    app.button(key="lesson-previous").click().run()
+    app.button_group(key=LESSON_KEY).set_value(first.key).run()
     assert app.checkbox(key=f"done-{first.key}").value is True
     app.checkbox(key=f"done-{first.key}").uncheck().run()
     assert app.session_state[DONE_KEY] == {second.key}
@@ -321,9 +294,13 @@ def test_toy_step_and_convolution_sliders_rerender() -> None:
 
 def test_hardware_lessons_list_devices_and_runs() -> None:
     app = AppTest.from_function(
-        section_script, args=(snapshot(), "hardware"), default_timeout=TIMEOUT
+        section_script,
+        args=(
+            replace(snapshot(), training_records=(record(), record("Pretrained", peak=2048))),
+            "hardware",
+        ),
+        default_timeout=TIMEOUT,
     )
-    app.session_state[RUN_LOG_KEY] = (record(), record("Pretrained", peak=2048))
     app.run()
     assert not app.exception
     assert any(text.startswith("CUDA peak is the allocator") for text in captions(app))
@@ -338,9 +315,9 @@ def test_run_log_is_empty_before_the_first_run() -> None:
 
 
 def test_run_log_shows_settings_results_and_timing() -> None:
-    app = AppTest.from_function(run_log_script, default_timeout=TIMEOUT)
-    app.session_state[RUN_LOG_KEY] = (record(), record("Pretrained"), "not a record")
-    app.run()
+    app = AppTest.from_function(
+        run_log_script, args=((record(), record("Pretrained")),), default_timeout=TIMEOUT
+    ).run()
     assert not app.exception
     runs, timing = (table.value for table in app.table)
     assert list(runs["Mode"]) == ["From Scratch", "Pretrained"]
@@ -352,21 +329,13 @@ def test_run_log_shows_settings_results_and_timing() -> None:
 
 
 def test_run_log_shows_the_cuda_peak_when_any_run_has_one() -> None:
-    app = AppTest.from_function(run_log_script, default_timeout=TIMEOUT)
-    app.session_state[RUN_LOG_KEY] = (record(), record(peak=3 * 1024 * 1024))
-    app.run()
+    app = AppTest.from_function(
+        run_log_script, args=((record(), record(peak=3 * 1024 * 1024)),), default_timeout=TIMEOUT
+    ).run()
     timing = app.table[1].value
     assert list(timing["CUDA peak"])[0] == "—"
     assert list(timing["CUDA peak"])[1] != "—"
     assert list(timing["Images/s"]) == ["—", "40.0"]
-
-
-def test_run_log_keeps_only_the_latest_runs(monkeypatch: pytest.MonkeyPatch) -> None:
-    store: dict[str, object] = {}
-    monkeypatch.setattr(lesson_ui.st, "session_state", store)
-    for _ in range(lesson_ui._RUN_LIMIT + 3):
-        lesson_ui.append_run(record())
-    assert len(lesson_ui.run_log()) == lesson_ui._RUN_LIMIT
 
 
 def test_seconds_and_rate_formatting() -> None:

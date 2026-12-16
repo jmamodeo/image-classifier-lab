@@ -87,7 +87,7 @@ paragraphs = [
     for less energy, though the actual latency and energy depend on the \
     machine and the model.""",
   """\
-    Inference runs on the hardware you check. One device runs on PyTorch, as \
+    Inference measurements use the hardware you check under Testing. One device runs on PyTorch, as \
     in training. A combination runs on Core ML: CPU and GPU, CPU and Neural \
     Engine, or all three (Core ML ALL). Core ML has no Neural-Engine-only \
     setting, so the Neural Engine needs CPU. These settings say what Core ML \
@@ -110,7 +110,7 @@ instructions = """\
   batch size to {comparison_batch} and repeat both runs. If neither GPU is \
   available, compare the two batch sizes on CPU."""
 look_for = """\
-  Find Train s/epoch in the run log by Device and Batch. Did the gap change? \
+  Find Train s/epoch in Training History by Device and Batch. Did the gap change? \
   The first epoch on a GPU can include one-time setup, so compare the later \
   epochs in the history as well. In the memory chart, forward outputs grow \
   with the batch; parameter and Adam bytes stay put."""
@@ -138,8 +138,8 @@ answer = """\
 key = "precision"
 changed = ["precision"]
 instructions = """\
-  Export the same trained model in float32, then switch Precision to float16 \
-  and export again. Measure each precision with the same Core ML combination, \
+  Choose float32 and click Compare Core ML precision in this lesson. Switch \
+  Precision to float16 and compare again. Measure each precision with the same Core ML combination, \
   such as CPU + Neural Engine; CPU or GPU alone always runs float32 PyTorch. \
   If Core ML prediction is unavailable, compare package sizes alone."""
 look_for = """\
@@ -156,7 +156,7 @@ answer = """\
 key = "all"
 changed = ["inference_backends"]
 instructions = """\
-  Export the model, then measure CPU, GPU, CPU + Neural Engine, and \
+  Measure CPU, GPU, CPU + Neural Engine, and \
   CPU + Neural Engine + GPU one at a time. If Core ML is unavailable, \
   compare CPU and GPU."""
 look_for = """\

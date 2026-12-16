@@ -10,7 +10,11 @@
 - The Python package is renamed to `image_classifier_lab`, matching the repository name, and the distribution name is now `image-classifier-lab`. Imports, the content folder (`image_classifier_lab/content/`, still CC BY 4.0), and the Core ML export file name (`image-classifier-lab.mlpackage`) follow the new name, and the page footer shows the app title.
 - The lesson text and the sidebar explanations moved out of `image_classifier_lab/curriculum.py` and `image_classifier_lab/explanations.py` into TOML files under `image_classifier_lab/content/`, which ship inside the package. The rendered text is unchanged. Everything in `image_classifier_lab/content/` is licensed under CC BY 4.0 (`LICENSE-CONTENT`); everything else stays MIT.
 - The README Development section states that changes go through a pull request into `main` once CI is green, and that releases and DOIs are cut by the maintainer.
-- The lessons are now a reader that shows one lesson at a time instead of eight stacked, collapsible containers, so the page no longer jumps as lessons open and close, and only the chosen lesson's diagrams are drawn on each rerun. A row of numbered buttons picks the lesson and marks finished ones with ✓; Previous and Next move one lesson and scroll back to the lesson's top; the lesson is kept in the page address (`?lesson=`); and a **Show lesson** switch hides the lesson text.
+- The reader shows one lesson at a time in an always-open panel. The numbered picker above the panel replaces the bottom navigation buttons and marks finished lessons with ✓. The selected lesson is kept in the page address (`?lesson=`).
+- Training and Testing each have Images, History, and Results sections. Each successful run is selected at the top of its table; selecting an older run restores its saved results. Each card keeps eight runs per session. **Test image** uses the training model selected in History.
+- Saved training results display without warnings when their images or settings differ from the current setup.
+- The sidebar **Outline** links to Lessons, Training, and Testing. The hardware controls for Lesson 8 inference are now labeled **Testing**.
+- The **Try on your own hardware** dialog in the Hardware sidebar offers standalone app builds when published. Core ML comparisons and measurements now happen directly in Lesson 8, not Training Results.
 
 ## 1.1.1 - 2026-11-19
 

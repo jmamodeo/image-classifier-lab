@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
@@ -21,6 +22,7 @@ from image_classifier_lab.coreml import (
     Export,
     Precision,
     benchmark_export,
+    export_model,
 )
 from image_classifier_lab.curriculum import (
     SECTION_BY_KEY,
@@ -100,12 +102,9 @@ DONE_KEY = "curriculum_done"
 # The lesson picker's widget key, and the page-address parameter that mirrors it.
 LESSON_KEY = "lesson"
 LESSON_PARAM = "lesson"
-SHOW_LESSON_KEY = "lesson-shown"
 LESSONS_ANCHOR = "lessons"
 _JUMP_KEY = "_lesson_jumps"
 _JUMPED_KEY = "_lesson_jumped"
-RUN_LOG_KEY = "run_log"
-_RUN_LIMIT = 8
 _EXERCISE_IDS = frozenset(key for section in SECTIONS for key, _ in section.exercise_items())
 
 
@@ -116,15 +115,14 @@ class TrainedRun(Protocol):
     class_names: tuple[str, ...]
     result: TrainResult
     device: str
-    signature: tuple[object, ...]
     mode: LearningMode
-    details: str
     val_images: tuple[Image.Image, ...]
+    run_id: int
 
 
 @dataclass(frozen=True)
 class LabSnapshot:
-    """What the lessons need from the sidebar and the latest run."""
+    """What the lessons need from the sidebar and the selected training run."""
 
     class_count: int
     source: str
@@ -134,43 +132,28 @@ class LabSnapshot:
     seed: int
     device_label: str
     device: str
-    signature: tuple[object, ...] | None
     trained: TrainedRun | None
     inference_backend: str | None
     precision: Precision
+    training_records: tuple[RunRecord, ...] = ()
 
 
-def run_log() -> tuple[RunRecord, ...]:
-    stored = st.session_state.get(RUN_LOG_KEY, ())
-    return tuple(item for item in stored if isinstance(item, RunRecord))
+def training_columns(records: Sequence[RunRecord]) -> dict[str, Sequence[str | int | float]]:
+    return {
+        "Mode": [item.mode for item in records],
+        "LR": [f"{item.learning_rate:.4g}" for item in records],
+        "Batch": [item.batch_size for item in records],
+        "Epochs": [item.epochs for item in records],
+        "Augment": ["on" if item.augment else "off" for item in records],
+        "Device": [item.device_label for item in records],
+        "Train loss": [item.final_train_loss for item in records],
+        "Val loss": [item.final_val_loss for item in records],
+        "Val acc.": [f"{item.final_val_accuracy:.0%}" for item in records],
+    }
 
 
-def append_run(record: RunRecord) -> None:
-    """Keep the latest runs so an exercise can compare them."""
-    st.session_state[RUN_LOG_KEY] = (*run_log(), record)[-_RUN_LIMIT:]
-
-
-def render_run_log() -> None:
-    """The recent-runs tables. Empty until the first successful training."""
-    records = run_log()
-    if not records:
-        st.caption("No runs yet. After you train, the last few results stay in this table.")
-        return
-    st.caption("Newest run last. The charts above still show only the latest one.")
-    st.table(
-        {
-            "Mode": [item.mode for item in records],
-            "LR": [f"{item.learning_rate:.4g}" for item in records],
-            "Batch": [item.batch_size for item in records],
-            "Epochs": [item.epochs for item in records],
-            "Augment": ["on" if item.augment else "off" for item in records],
-            "Device": [item.device_label for item in records],
-            "Train loss": [f"{item.final_train_loss:.3f}" for item in records],
-            "Val loss": [f"{item.final_val_loss:.3f}" for item in records],
-            "Val acc.": [f"{item.final_val_accuracy:.0%}" for item in records],
-        }
-    )
-    timing: dict[str, list[object]] = {
+def timing_columns(records: Sequence[RunRecord]) -> dict[str, Sequence[str | int | float]]:
+    timing: dict[str, Sequence[str | int | float]] = {
         "Mode": [item.mode for item in records],
         "Batch": [item.batch_size for item in records],
         "Device": [item.device_label for item in records],
@@ -183,7 +166,16 @@ def render_run_log() -> None:
             format_bytes(item.peak_memory_bytes) if item.peak_memory_bytes else "—"
             for item in records
         ]
-    st.table(timing)
+    return timing
+
+
+def render_run_log(records: Sequence[RunRecord]) -> None:
+    if not records:
+        st.caption("No runs yet. Train a model to compare runs here.")
+        return
+    st.caption("Newest run first. Choose a run in Training History to view its results.")
+    st.table(training_columns(records))
+    st.table(timing_columns(records))
     st.caption(
         "Images per second counts training images scored, divided by the training "
         "pass. That pass includes loading the images and the optimizer step. "
@@ -194,20 +186,20 @@ def render_run_log() -> None:
 def render_curriculum(snapshot: LabSnapshot) -> None:
     """One lesson at a time, above the separately rendered classifier lab.
 
-    Only the chosen lesson runs, so its diagrams are the only ones drawn. The
-    choice lives in the page address too, so a refresh or a link keeps it.
+    Only the selected lesson draws its diagrams. Its selection lives in the page
+    address too, so a refresh or a link keeps it.
     """
     _sync_exercise_done()
     st.subheader("Lessons", anchor=LESSONS_ANCHOR)
     st.caption(
         "Read one lesson at a time. Its exercises name the sidebar settings to "
-        "change, and you try them in the Classifier below."
+        "change, and you try them in the lab below."
     )
     completed = _exercise_done()
     done = len(completed & _EXERCISE_IDS)
     st.progress(done / len(_EXERCISE_IDS))
     st.caption(f"{done} of {len(_EXERCISE_IDS)} exercises marked done.")
-    current = _current_lesson()
+    section = SECTION_BY_KEY[_current_lesson()]
     st.segmented_control(
         "Lesson",
         options=[section.key for section in SECTIONS],
@@ -216,15 +208,9 @@ def render_curriculum(snapshot: LabSnapshot) -> None:
         on_change=_lesson_picked,
         label_visibility="collapsed",
     )
-    if SHOW_LESSON_KEY not in st.session_state:
-        st.session_state[SHOW_LESSON_KEY] = True
-    st.toggle("Show lesson", key=SHOW_LESSON_KEY)
-    if st.session_state[SHOW_LESSON_KEY]:
-        section = SECTION_BY_KEY[current]
+    with st.container(border=True, key="lesson-panel"):
+        st.markdown(f"#### {section.number} of {len(SECTIONS)} · {section.title}")
         _render_section(section, snapshot)
-        _lesson_steps(section)
-    else:
-        st.caption("The lesson is hidden. Turn on Show lesson, or pick a lesson, to read it.")
     _jump_to_lessons()
 
 
@@ -246,60 +232,22 @@ def _current_lesson() -> str:
 def _lesson_picked() -> None:
     chosen = st.session_state.get(LESSON_KEY)
     if chosen in SECTION_BY_KEY:
-        _opened(str(chosen))
+        st.query_params[LESSON_PARAM] = str(chosen)
+        st.session_state[_JUMP_KEY] = st.session_state.get(_JUMP_KEY, 0) + 1
 
 
-def open_lesson(key: str) -> None:
-    """Show one lesson. Used by the Previous and Next buttons."""
-    st.session_state[LESSON_KEY] = key
-    _opened(key)
-
-
-def _opened(key: str) -> None:
-    st.query_params[LESSON_PARAM] = key
-    st.session_state[SHOW_LESSON_KEY] = True
-    st.session_state[_JUMP_KEY] = st.session_state.get(_JUMP_KEY, 0) + 1
-
-
-def _lesson_steps(section: Section) -> None:
-    index = SECTIONS.index(section)
-    back, forward = st.columns(2)
-    if index > 0:
-        previous = SECTIONS[index - 1]
-        with back:
-            st.button(
-                f"← Lesson {previous.number}: {previous.short}",
-                key="lesson-previous",
-                on_click=open_lesson,
-                args=(previous.key,),
-            )
-    if index + 1 < len(SECTIONS):
-        following = SECTIONS[index + 1]
-        with forward:
-            st.button(
-                f"Lesson {following.number}: {following.short} →",
-                key="lesson-next",
-                type="primary",
-                on_click=open_lesson,
-                args=(following.key,),
-            )
-
-
-def jump_script(nonce: int) -> str:
-    """Scroll the page back to the lesson heading if it is above the window.
-
-    Streamlit keeps the scroll position when the page changes, so a long
-    lesson left from its Next button would open partway down the next one.
-    The nonce makes each request new, so the browser runs it again.
-    """
-    return (
-        f"<script>/* lesson change {nonce} */\n"
-        f"const heading = window.parent.document.getElementById({LESSONS_ANCHOR!r});\n"
-        "if (heading && heading.getBoundingClientRect().top < 0) {\n"
-        '  heading.scrollIntoView({behavior: "smooth", block: "start"});\n'
-        "}\n"
-        "</script>"
-    )
+def jump_script(nonce: int, *, in_iframe: bool = False) -> str:
+    """Reveal the lesson picker after navigating from farther down the page."""
+    document = "window.parent.document" if in_iframe else "document"
+    # A new script source makes the browser run it even on repeated jumps.
+    return f"""<script>/* lesson jump {nonce} */
+requestAnimationFrame(() => {{
+    const heading = {document}.getElementById({LESSONS_ANCHOR!r});
+    if (heading && heading.getBoundingClientRect().top < 0) {{
+        heading.scrollIntoView({{behavior: "smooth", block: "start"}});
+    }}
+}});
+</script>"""
 
 
 def _jump_to_lessons() -> None:
@@ -307,13 +255,10 @@ def _jump_to_lessons() -> None:
     if requested == st.session_state.get(_JUMPED_KEY, 0):
         return
     st.session_state[_JUMPED_KEY] = requested
-    script = jump_script(requested)
-    # Newer Streamlit runs inline HTML through st.iframe; components.html is deprecated there.
-    iframe = getattr(st, "iframe", None)
-    if iframe is not None:
-        iframe(script, height="content")
+    if "unsafe_allow_javascript" in inspect.signature(st.html).parameters:
+        st.html(jump_script(requested), unsafe_allow_javascript=True)
     else:
-        components.html(script, height=0)
+        components.html(jump_script(requested, in_iframe=True), height=0)
 
 
 def _exercise_done() -> set[str]:
@@ -342,7 +287,6 @@ def _sync_exercise_done() -> None:
 
 
 def _render_section(section: Section, snapshot: LabSnapshot) -> None:
-    st.subheader(f"{section.number} of {len(SECTIONS)}  ·  {section.title}")
     with st.container(border=True):
         st.markdown("**Learning objectives**")
         for objective in section.objectives:
@@ -351,10 +295,6 @@ def _render_section(section: Section, snapshot: LabSnapshot) -> None:
         _render_block(block, snapshot)
     for exercise_id, exercise in section.exercise_items():
         _render_exercise(exercise, exercise_id)
-    st.caption(
-        "Use the Classifier below the lessons to try this exercise. "
-        "The settings stay in the sidebar."
-    )
 
 
 def _render_block(block: Block, snapshot: LabSnapshot) -> None:
@@ -405,13 +345,6 @@ def _teaching_image():
     image = prepare_image(make_shape_dataset()[0].images[0])
     st.session_state["_teaching_circle"] = image
     return image
-
-
-def _run_matches(snapshot: LabSnapshot) -> bool:
-    trained = snapshot.trained
-    if trained is None or snapshot.signature is None:
-        return False
-    return snapshot.signature == trained.signature
 
 
 def _triangle_image():
@@ -651,25 +584,20 @@ def _filter_source(snapshot: LabSnapshot) -> tuple[torch.Tensor, str]:
             "Pretrained mode and come back to see the ImageNet filters, which stay frozen."
         )
     weight = trained.model.conv1.weight.detach().float().cpu().clone()
-    stale = ""
-    if not _run_matches(snapshot):
-        stale = (
-            " The sidebar has changed since this run, so the filters belong to the previous one."
-        )
     if trained.mode is LearningMode.TRANSFER:
         text = (
-            "First-layer filters from your latest Pretrained run. That layer came from "
+            "First-layer filters from the selected Pretrained run. That layer came from "
             "the ImageNet weights and this run did not update it. The feature maps are "
             "that layer applied to a built-in circle, so the picture stays comparable. "
             "Each filter is scaled on its own for display."
         )
     else:
         text = (
-            "First-layer filters from your latest From Scratch run. They started random. "
+            "First-layer filters from the selected From Scratch run. They started random. "
             "The feature maps are that layer applied to a built-in circle. Each filter "
             "is scaled on its own for display."
         )
-    return weight, text + stale
+    return weight, text
 
 
 def _epoch_strip(snapshot: LabSnapshot) -> None:
@@ -760,9 +688,7 @@ def _evaluation(snapshot: LabSnapshot) -> None:
     if trained is None:
         st.info("Train in the lab and your confusion matrix will appear here.")
         return
-    if not _run_matches(snapshot):
-        st.warning("The matrix below is the previous run. The images or settings have changed.")
-    st.markdown("**Your latest run**")
+    st.markdown("**Selected training run**")
     names = trained.class_names
     confusion = trained.result.confusion
     _show(plot_confusion(confusion, names))
@@ -808,8 +734,8 @@ def _hardware(snapshot: LabSnapshot) -> None:
 
 def _devices(snapshot: LabSnapshot) -> None:
     st.write(f"Training device in the sidebar: {snapshot.device_label}.")
-    render_run_log()
-    if any(item.peak_memory_bytes for item in run_log()):
+    render_run_log(snapshot.training_records)
+    if any(item.peak_memory_bytes for item in snapshot.training_records):
         st.caption(
             "CUDA peak is the allocator's high-water mark on the training side of the "
             "epoch, including a From Scratch BatchNorm refresh and not the validation pass. "
@@ -817,7 +743,7 @@ def _devices(snapshot: LabSnapshot) -> None:
         )
 
 
-def render_verification(exported: Export) -> None:
+def _render_verification(exported: Export) -> None:
     """Show the held-out comparison for the selected package."""
     if exported.verification is not None:
         result = exported.verification
@@ -828,6 +754,15 @@ def render_verification(exported: Export) -> None:
         )
     if exported.verification_error is not None:
         st.error(f"Could not verify the Core ML model: {exported.verification_error}")
+
+
+def _prepare_coreml(trained: TrainedRun, precision: Precision) -> Export | None:
+    try:
+        with st.spinner("Preparing the Core ML model..."):
+            return export_model(trained.model, trained.class_names, trained.val_images, precision)
+    except Exception as exc:
+        st.error(f"Could not convert the model to Core ML: {exc}")
+        return None
 
 
 def _on_device(snapshot: LabSnapshot) -> None:
@@ -843,43 +778,52 @@ def _on_device(snapshot: LabSnapshot) -> None:
         "Packages also contain metadata and other tensors."
     )
     if trained is None:
-        st.info("Train a model to time inference. Export it in the lab to measure package size.")
+        st.info("Train a model to measure inference and compare Core ML precision.")
         return
-    if not _run_matches(snapshot):
-        st.warning("These measurements use the previous run; the lab settings have changed.")
     precision = snapshot.precision
     backend = snapshot.inference_backend
-    exports = st.session_state.get("coreml_exports", {})
-    exported = exports.get((trained.signature, precision))
-    if exported is not None:
-        st.write(f"Measured {precision} package: {format_bytes(exported.size_bytes)}")
-        render_verification(exported)
-    else:
-        st.info(f"Convert to Core ML in the lab to measure the {precision} package.")
-    timings = st.session_state.setdefault("inference_timings", {})
+    coreml = backend in COMPUTE_UNITS
+    compare = st.button("Compare Core ML precision")
+    measure = False
     if backend is None:
         st.info("Select inference hardware in the sidebar to measure it.")
     else:
-        coreml = backend in COMPUTE_UNITS
         label = INFERENCE_LABELS[backend]
         runtime = f"Core ML {backend}" if coreml else "PyTorch"
         st.write(f"Selected: {label} · {runtime}")
-        if coreml and exported is None:
-            st.info(f"Convert to Core ML in the lab to measure {label}.")
-        elif st.button("Measure on-device inference"):
-            try:
-                with st.spinner("Measuring batch-one inference..."):
-                    (timing,) = benchmark_export(
-                        exported, trained.model, trained.val_images[0], backends=(backend,)
-                    )
-            except Exception as exc:
-                st.error(f"Could not measure inference: {exc}")
-            else:
-                row_precision = precision if coreml else "float32"
-                key = (trained.signature, backend, row_precision)
-                timings.pop(key, None)
-                timings[key] = (label, runtime, row_precision, timing)
-    rows = [row for key, row in timings.items() if key[0] == trained.signature]
+        measure = st.button("Measure on-device inference")
+
+    exports = st.session_state.setdefault("coreml_exports", {})
+    export_key = (trained.run_id, precision)
+    exported = exports.get(export_key)
+    if exported is None and (compare or (measure and coreml)):
+        exported = _prepare_coreml(trained, precision)
+        if exported is not None:
+            exports[export_key] = exported
+    if exported is not None:
+        st.write(f"Measured {precision} package: {format_bytes(exported.size_bytes)}")
+        _render_verification(exported)
+
+    timings = st.session_state.setdefault("inference_timings", {})
+    if backend is not None and measure and (not coreml or exported is not None):
+        label = INFERENCE_LABELS[backend]
+        runtime = f"Core ML {backend}" if coreml else "PyTorch"
+        try:
+            with st.spinner("Measuring batch-one inference..."):
+                (timing,) = benchmark_export(
+                    exported if coreml else None,
+                    trained.model,
+                    trained.val_images[0],
+                    backends=(backend,),
+                )
+        except Exception as exc:
+            st.error(f"Could not measure inference: {exc}")
+        else:
+            row_precision = precision if coreml else "float32"
+            key = (trained.run_id, backend, row_precision)
+            timings.pop(key, None)
+            timings[key] = (label, runtime, row_precision, timing)
+    rows = [row for key, row in timings.items() if key[0] == trained.run_id]
     if not rows:
         return
     table = {

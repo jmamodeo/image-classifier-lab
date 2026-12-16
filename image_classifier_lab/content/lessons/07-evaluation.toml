@@ -33,7 +33,7 @@ paragraphs = [
   """\
     The first grid is made up, so you can practice the arithmetic on numbers \
     that are not pretending to be a run. Under it, if you have trained, is the \
-    confusion matrix from your latest run.""",
+    confusion matrix from the run selected in Training History.""",
 ]
 visual = "evaluation"
 
@@ -57,7 +57,7 @@ paragraphs = [
 changed = []
 instructions = """\
   Use the built-in shapes and leave every sidebar setting at its default. If \
-  the latest run already matches that, read it. Otherwise train once. Read the \
+  the selected training run already matches that, read it. Otherwise train once. Read the \
   confusion matrix and the per-class table. If you have a picture of a circle, \
   a square, or a triangle, use Try an image as well."""
 look_for = """\

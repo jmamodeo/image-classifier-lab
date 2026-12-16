@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import io
+import json
 import urllib.error
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
 
 import pytest
 from PIL import Image
 from streamlit.testing.v1 import AppTest
 
 from image_classifier_lab import examples, ui
+from image_classifier_lab.coreml import Export
 from image_classifier_lab.data import LabeledImages
 from image_classifier_lab.errors import TrainingError
 from image_classifier_lab.model import LearningMode
@@ -149,48 +153,96 @@ def test_built_in_shapes_fill_the_same_class_cards(small_examples: None) -> None
     assert "**Class 3**" in texts(app.markdown)
 
 
-def test_classifier_lab_is_emphasized_below_the_lesson_reader() -> None:
+def test_sidebar_outline_links_to_the_main_sections_in_order() -> None:
+    app = new_app().run()
+    sidebar = list(app.sidebar)
+    outline, settings = app.sidebar.header
+    assert (outline.value, settings.value) == ("Outline", "Settings")
+    nav = sidebar[sidebar.index(outline) + 1]
+    assert sidebar.index(nav) < sidebar.index(settings)
+    links = ElementTree.fromstring(nav.proto.body).findall("./ul/li/a")
+    headings = list(app.main.subheader)
+    assert [heading.value for heading in headings] == ["Lessons", "Training", "Testing"]
+    assert [(link.text, link.attrib["href"]) for link in links] == [
+        (heading.value, f"#{heading.proto.anchor}") for heading in headings
+    ]
+
+
+def test_hardware_download_dialog_links_only_published_builds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = "https://downloads.example.test/image-classifier-lab-macos-arm64.zip"
+    monkeypatch.setenv("IMAGE_CLASSIFIER_LAB_MACOS_DOWNLOAD_URL", url)
+    monkeypatch.setenv("IMAGE_CLASSIFIER_LAB_WINDOWS_DOWNLOAD_URL", "javascript:void(0)")
+    monkeypatch.delenv("IMAGE_CLASSIFIER_LAB_LINUX_DOWNLOAD_URL", raising=False)
+    app = new_app().run()
+    app.sidebar.button(key="try-own-hardware").click().run()
+
+    assert not app.exception
+    content = next(
+        item.proto.body
+        for item in app.get("html")
+        if 'id="hardware-download-options"' in item.proto.body
+    )
+    options = ElementTree.fromstring(content.split("</ul>", 1)[0] + "</ul>")
+    assert [(link.text, link.attrib["href"]) for link in options.findall("./li/a")] == [
+        ("Apple Silicon Mac", url)
+    ]
+    assert "open Image Classifier Lab.app" in "".join(options.itertext())
+    assert "Windows (64-bit) — download not published yet." in "".join(options.itertext())
+    assert "Linux (64-bit) — download not published yet." in "".join(options.itertext())
+
+
+def test_training_and_testing_cards_are_below_the_lesson_reader() -> None:
     app = new_app().run()
     assert not app.exception
     elements = list(app.main)
     headings = [
         next(item for item in app.subheader if item.value == title)
-        for title in ("Lessons", "Classifier", "History")
+        for title in ("Lessons", "Training", "Testing")
     ]
-    lesson_heading, lab_heading, history_heading = headings
+    lesson_heading, lab_heading, testing_heading = headings
     for heading in headings:
         description = elements[elements.index(heading) + 1]
         assert description in app.caption
         assert "CC BY" not in description.value and "MIT" not in description.value
     assert not app.main.header
-    lesson = next(item for item in app.subheader if item.value.startswith("1 of 8"))
+    lesson = next(item for item in app.markdown if item.value.startswith("#### 1 of 8"))
     assert elements.index(lesson_heading) < elements.index(lesson) < elements.index(lab_heading)
     assert len(app.button_group(key="lesson").options) == 8
     assert train_button(app) in elements[elements.index(lab_heading) :]
-    assert elements.index(train_button(app)) < elements.index(history_heading)
-    empty = next(text for text in texts(app.markdown) if 'class="ic-history-empty"' in text)
-    assert "No runs yet" in empty
-    assert "settings, accuracy, and timing" in empty
-    assert not app.expander
+    assert elements.index(train_button(app)) < elements.index(testing_heading)
+    card_headings = [
+        item.proto.body for item in app.get("html") if item.proto.body.startswith("<h4")
+    ]
+    assert card_headings == [
+        f'<h4 id="{card}-{heading.lower()}">{heading}</h4>'
+        for card in ("training", "testing")
+        for heading in ("Images", "History", "Results")
+    ]
+    assert by_label(app.button, "Test image").disabled
+    assert not app.dataframe
 
 
 def test_upload_defaults_to_three_classes_without_removed_panels(small_examples: None) -> None:
     app = new_app().run()
     assert len(app.text_input) == 3
-    assert len(app.file_uploader) == 3
+    assert sum(item.label == "Images" for item in app.file_uploader) == 3
+    assert app.file_uploader(key="prediction_file").disabled
     assert "**Class 3**" in texts(app.markdown)
     assert not any("ic-mode-tile" in text for text in texts(app.sidebar.markdown))
     app.radio(key="source").set_value("shapes").run()
     assert "**Augmentation and the holdout**" not in texts(app.markdown)
-    assert "History" in texts(app.subheader)
     assert not app.exception
 
 
 def test_training_renders_the_results(trained_app: AppTest) -> None:
     app = trained_app
     assert not app.exception
-    assert not any('class="ic-history-empty"' in text for text in texts(app.markdown))
-    assert "**How the run went**" in texts(app.markdown)
+    assert "Run 1 · From Scratch · 1 epoch" in texts(app.caption)
+    assert "Using training run 1 · From Scratch" in texts(app.caption)
+    assert not any("Convert to Core ML" in item.label for item in app.button)
+    assert not app.get("download_button")
     assert not app.error
     assert not app.warning
     tiles = {"Validation accuracy", "Validation loss", "Training accuracy", "Training time"}
@@ -201,17 +253,15 @@ def test_training_renders_the_results(trained_app: AppTest) -> None:
     assert list(class_table["Class"]) == names
     assert class_table["Validation images"].sum() > 0
 
-    run_table = next(t.value for t in app.table if "Val acc." in t.value.columns)
+    (history,) = app.dataframe
+    run_table = history.value
+    assert json.loads(history.proto.selection_default)["selection"]["rows"] == [0]
     assert list(run_table["Mode"]) == ["From Scratch"]
     assert list(run_table["Epochs"]) == [1]
     assert list(run_table["Batch"]) == [2]
-    assert any(t.value.columns[0] == "Mode" and "Images/s" in t.value.columns for t in app.table)
+    assert "Images/s" in run_table.columns
 
-    captions = texts(app.caption)
-    assert any(text.startswith("From Scratch ·") for text in captions)
-    assert any(text.startswith("Measured on CPU") for text in captions)
-    assert any(text.startswith("Loss is the mean cross-entropy") for text in captions)
-    assert "History" in texts(app.subheader)
+    assert not any(text.startswith("Measured on CPU") for text in texts(app.caption))
     assert {"Training curves", "Confusion matrix", "Per-class accuracy"} <= {
         tab.label for tab in app.tabs
     }
@@ -228,24 +278,95 @@ def test_training_adds_loss_and_confusion_figures(
     assert len(images(trained_app)) - len(images(fresh)) == 2
 
 
-def test_prediction_names_a_class_and_confidence(trained_app: AppTest) -> None:
-    uploader = trained_app.file_uploader(key="prediction_file")
-    uploader.set_value(("probe.png", png(), "image/png")).run()
-    assert not trained_app.exception
-    assert not trained_app.error
+def test_testing_requires_a_click_and_keeps_saved_results(trained_app: AppTest) -> None:
+    app = new_app()
+    app.session_state[ui.TRAINING_RUNS_KEY] = trained_app.session_state[ui.TRAINING_RUNS_KEY]
+    app.run()
+    app.file_uploader(key="prediction_file").set_value(("probe.png", png(), "image/png")).run()
+    assert not any(text.endswith("% confidence") for text in texts(app.markdown))
+    app.button(key="test_image").click().run()
+    assert not app.exception
+    assert not app.error
     names = ("circle", "square", "triangle")
-    assert any(text.strip("*") in names for text in texts(trained_app.markdown))
-    assert any(text.endswith("% confidence") for text in texts(trained_app.markdown))
-    uploader = trained_app.file_uploader(key="prediction_file")
-    uploader.set_value(None).run()
-    assert not any(text.endswith("% confidence") for text in texts(trained_app.markdown))
+    assert any(text.strip("*") in names for text in texts(app.markdown))
+    assert any(text.endswith("% confidence") for text in texts(app.markdown))
+    app.file_uploader(key="prediction_file").set_value(None).run()
+    assert "Test 1 · probe.png · Training run 1" in texts(app.caption)
+    assert list(app.dataframe[1].value["Run"]) == [1]
+
+
+def test_histories_select_new_runs_and_restore_older_results(
+    trained_app: AppTest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (first,) = trained_app.session_state[ui.TRAINING_RUNS_KEY]
+    app = new_app()
+    app.session_state[ui.TRAINING_RUNS_KEY] = tuple(
+        replace(first, run_id=number) for number in range(8, 0, -1)
+    )
+    configure_tiny_run(app.run()).run()
+    prediction_models = []
+
+    def predict(model, *_args):
+        prediction_models.append(model)
+        return [0.8, 0.1, 0.1] if len(prediction_models) == 1 else [0.1, 0.8, 0.1]
+
+    monkeypatch.setattr(ui, "predict_probabilities", predict)
+    monkeypatch.setattr(
+        ui, "train_classifier", lambda *_args, **_kwargs: (first.model, first.result)
+    )
+    app.session_state["coreml_exports"] = dict.fromkeys(
+        ((1, "float32"), (8, "float32")), Export(b"zip", 3, "float32", None, None)
+    )
+
+    app.session_state["training-history-table-8"] = {"selection": {"rows": [7]}}
+    app.run()
+    assert "Using training run 1 · From Scratch" in texts(app.caption)
+    app.file_uploader(key="prediction_file").set_value(("probe.png", png(), "image/png")).run()
+    app.button(key="test_image").click().run()
+    assert "Test 1 · probe.png · Training run 1" in texts(app.caption)
+
+    app.session_state["training-history-table-8"] = {"selection": {"rows": [0]}}
+    app.run()
+
+    train_button(app).click().run()
+    assert not app.exception
+    assert list(app.dataframe[0].value["Run"]) == list(range(9, 1, -1))
+    assert "Using training run 9 · From Scratch" in texts(app.caption)
+    assert not app.get("download_button")
+    assert (1, "float32") not in app.session_state["coreml_exports"]
+    assert (8, "float32") in app.session_state["coreml_exports"]
+    assert "Test 1 · probe.png · Training run 1" in texts(app.caption)
+    assert len(prediction_models) == 1
+
+    app.button(key="test_image").click().run()
+    assert "Test 2 · probe.png · Training run 9" in texts(app.caption)
+    assert list(app.dataframe[1].value["Training run"]) == [9, 1]
+    app.session_state["testing-history-table-2"] = {"selection": {"rows": [1]}}
+    app.run()
+    assert "Test 1 · probe.png · Training run 1" in texts(app.caption)
+    assert "**circle**" in texts(app.markdown)
+    assert "Using training run 9 · From Scratch" in texts(app.caption)
+    assert len(prediction_models) == 2
+
+    _, oldest_test = app.session_state[ui.TESTING_RUNS_KEY]
+    app.session_state[ui.TESTING_RUNS_KEY] = tuple(
+        replace(oldest_test, run_id=number) for number in range(8, 0, -1)
+    )
+    app.run()
+    app.button(key="test_image").click().run()
+    assert list(app.dataframe[1].value["Run"]) == list(range(9, 1, -1))
+    assert "Test 9 · probe.png · Training run 9" in texts(app.caption)
+    assert not new_app().run().dataframe
 
 
 def test_prediction_reports_an_unreadable_upload(trained_app: AppTest) -> None:
     uploader = trained_app.file_uploader(key="prediction_file")
     uploader.set_value(("broken.png", b"not an image", "image/png")).run()
+    trained_app.button(key="test_image").click().run()
     assert not trained_app.exception
     assert any("broken.png" in message for message in texts(trained_app.error))
+    assert ui.TESTING_RUNS_KEY not in trained_app.session_state
     trained_app.file_uploader(key="prediction_file").set_value(None).run()
 
 
@@ -258,6 +379,7 @@ def test_prediction_reports_a_model_failure(
 
     monkeypatch.setattr(ui, "predict_probabilities", fail)
     trained_app.file_uploader(key="prediction_file").set_value(("a.png", png(), "image/png")).run()
+    trained_app.button(key="test_image").click().run()
     assert any("Could not run the model on cpu" in message for message in texts(trained_app.error))
     trained_app.file_uploader(key="prediction_file").set_value(None).run()
 
@@ -268,16 +390,19 @@ def test_prediction_reports_a_class_mismatch(
 ) -> None:
     monkeypatch.setattr(ui, "predict_probabilities", lambda *_args, **_kwargs: [0.5, 0.5])
     trained_app.file_uploader(key="prediction_file").set_value(("a.png", png(), "image/png")).run()
+    trained_app.button(key="test_image").click().run()
     assert any("does not match these classes" in message for message in texts(trained_app.error))
     trained_app.file_uploader(key="prediction_file").set_value(None).run()
 
 
-def test_changed_settings_warn_that_the_results_are_stale(trained_app: AppTest) -> None:
+def test_saved_results_need_no_warning_after_settings_change(trained_app: AppTest) -> None:
+    accuracy = by_label(trained_app.metric, "Validation accuracy").value
     seed = by_label(trained_app.sidebar.number_input, "Random seed")
     seed.set_value(7).run()
-    assert any("Showing the previous run" in message for message in texts(trained_app.warning))
-    by_label(trained_app.sidebar.number_input, "Random seed").set_value(0).run()
     assert not trained_app.warning
+    assert "Run 1 · From Scratch · 1 epoch" in texts(trained_app.caption)
+    assert by_label(trained_app.metric, "Validation accuracy").value == accuracy
+    by_label(trained_app.sidebar.number_input, "Random seed").set_value(0).run()
 
 
 def test_upload_form_previews_images_and_enables_training() -> None:
@@ -398,7 +523,6 @@ def test_training_error_from_the_library_is_shown(monkeypatch: pytest.MonkeyPatc
     app = _train_with(monkeypatch, lambda: TrainingError("No usable batches."), LearningMode.NOVEL)
     assert not app.exception
     assert texts(app.error) == ["No usable batches."]
-    assert "**How the run went**" not in texts(app.markdown)
 
 
 def test_transfer_download_failure_points_to_novel_mode(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jmamodeo/image-classifier-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/jmamodeo/image-classifier-lab/actions/workflows/ci.yml)
 
-A Streamlit lab for learning how an image classifier works, and how that work lands on the hardware that runs it. Eight lessons sit above the Image Classifier. Upload a few labeled images, or pick one of the built-in sets, then train a ResNet-18 and read the charts.
+A Streamlit lab for learning how an image classifier works, and how that work lands on the hardware that runs it. Use the sidebar **Outline** to jump to **Lessons**, **Training**, or **Testing**. Upload a few labeled images, or pick one of the built-in sets, then train a ResNet-18 and read the charts.
 
 Two modes share the images, the loss, and the learning rate. **Pretrained** starts from ImageNet weights and trains a new final layer while the backbone stays frozen. **From Scratch** starts from random weights and trains every layer.
 
@@ -12,7 +12,9 @@ The **Hardware** sidebar lets you choose where to train, which inference backend
 
 ## The curriculum
 
-One lesson shows at a time, so only its diagrams are drawn. A row of numbered buttons picks the lesson, and Previous and Next buttons at its end move one lesson and bring the page back to the lesson's top. The chosen lesson is kept in the page address, for example `?lesson=neuron`, so a refresh or a shared link opens the same lesson. A **Show lesson** switch hides the lesson text while you work in the Classifier. A bar counts how many exercises have been marked done, and a ✓ marks each lesson whose exercises are all done. Marking an exercise done is a checkbox, not a gate. The page has three sections, **Lessons**, **Classifier**, and **History**, each with a short description under its heading; the introduction under the page title notes that lesson content is CC BY 4.0 and the code is MIT. The **Classifier** section is always visible below the lessons, framed as a card: choose a data source, check the class cards, train, read the results, try an image, and export to Core ML. Built-in shapes, built-in images, and uploads all fill the same class cards. Uploads start with three classes; classes can be added or removed within the two-to-eight class limit. The always-visible **History** section below the classifier shares its card styling and holds recent results, timings, and notes on the last run. Learning-mode parameter counts are explained in Lessons 2 and 6.
+A row of numbered buttons picks the lesson. The selected lesson stays fully visible in its panel, and only its diagrams are drawn. The chosen lesson is kept in the page address, for example `?lesson=neuron`, so a refresh or a shared link opens the same lesson. A bar counts how many exercises have been marked done, and a ✓ marks each lesson whose exercises are all done. Marking an exercise done is a checkbox, not a gate. Learning-mode parameter counts are explained in Lessons 2 and 6.
+
+The **Training** and **Testing** cards each have **Images**, **History**, and **Results** sections. In Training, pick a data source and train a model; uploads start with three classes and support two to eight. Select a row in Training History to see its metrics and charts. In Testing, upload an image and click **Test image** to run the selected training model. Selecting a test row shows the stored image and prediction, even after you switch training models. Each successful run goes to the top of its own table and is selected automatically. Each card keeps the latest eight runs for the current session only.
 
 Each lesson states its objectives, explains the idea with a diagram or a count taken from this model, and ends with exercises. Each exercise names which settings to change, lists the ones to leave at their defaults, says what to look for, and hides a short check in a popover until you open it.
 
@@ -43,7 +45,7 @@ Train and validation share both axes. On a five-epoch Pretrained run at the defa
 
 ![Mean loss and accuracy for five epochs of transfer training on the built-in shapes.](docs/curves.png)
 
-The same default run, on the CPU used to check this page, also reports wall-clock time. That machine averaged 1.07 seconds per training epoch and 16.8 images per second. Those two numbers are one run on one CPU. They are not a benchmark, and another machine will print its own.
+The same default run, on the CPU used to check this page, averaged 1.07 seconds per training epoch and 16.8 images per second. The earlier layout shown here put those numbers beside the charts; the current layout shows them in the **History** timing table. Those two numbers are one run on one CPU, not a benchmark.
 
 ![After training: the timing line, the parameter sentence, and the loss and accuracy charts.](docs/run.png)
 
@@ -55,17 +57,15 @@ A new image takes the validation path: resize and normalize, with no flip and no
 
 ![A held-out circle classified as circle at 94.5% softmax share.](docs/prediction.png)
 
-After training, choose export precision in the **Hardware** sidebar, then convert and download a zipped Core ML `.mlpackage`. The export includes the image normalization and class labels. Conversion works on Linux and macOS. Core ML verification and timing require macOS; PyTorch timing does not.
-
-![The export step on macOS: the export precision set in Hardware, the float32 package size, and its agreement with PyTorch on the six validation images.](docs/export.png)
+After training, choose **Precision** in the **Hardware** sidebar and click **Compare Core ML precision** in Lesson 8 to see the selected model's package size and verification results. Core ML verification and timing require macOS; PyTorch timing does not.
 
 The chart screenshots above are a default run: Pretrained mode, CPU, Adam at learning rate 0.001, batch size 4, 5 epochs, 20% holdout, seed 0, shuffle and augmentation on.
 
 ## Hardware controls and measurements
 
-The **Hardware** sidebar has **Training**, **Inference**, and **Precision** controls. Training always uses float32 on CPU, CUDA, or Metal (MPS); “Try an image” uses the device that trained the model. Unavailable choices are disabled.
+The **Hardware** sidebar has **Training**, **Testing**, and **Precision** controls. Training always uses float32 on CPU, CUDA, or Metal (MPS). **Test image** uses the device that trained the selected model. Unavailable choices are disabled.
 
-The checked Inference hardware is one configuration. CPU or GPU alone runs on float32 PyTorch, as in training. Combinations run on Core ML at the export precision: CPU + GPU uses CPU_AND_GPU, CPU + Neural Engine uses CPU_AND_NE, and all three use ALL. Neural Engine requires CPU, Apple silicon, and Core ML. Core ML chooses where each layer runs, so a combination may not be faster. Without Core ML, Inference is a CPU/GPU choice like Training. Inference starts on CPU. Each measurement in Lesson 8 adds a row for the selected configuration, so you can compare them; export a package first to measure a Core ML combination. Switch precision and export again to compare size, median latency, top-1 agreement, and the largest probability difference against float32 PyTorch.
+The **Testing** hardware controls select one configuration for Lesson 8 inference measurements. CPU or GPU alone runs on float32 PyTorch, as in training. Combinations run on Core ML at the selected precision: CPU + GPU uses CPU_AND_GPU, CPU + Neural Engine uses CPU_AND_NE, and all three use ALL. Neural Engine requires CPU, Apple silicon, and Core ML. Core ML chooses where each layer runs, so a combination may not be faster. Without Core ML, Testing is a CPU/GPU choice like Training. The default is CPU. **Measure on-device inference** prepares a Core ML package only when the configuration needs one. Switch precision to compare size, median latency, top-1 agreement, and the largest probability difference against float32 PyTorch.
 
 The counts are computed from this ResNet-18 at the class count and batch size in the sidebar. A multiply-add is one multiplication of a weight by an input, added into a total, inside a convolution or a linear layer. Bias, BatchNorm, ReLU, and pooling are left out of the count. FLOPs, on this page, are twice the multiply-adds. A training step also runs a backward pass, which is not in that number.
 
@@ -118,6 +118,16 @@ The float32 package was 44,726,483 bytes and the float16 package 22,383,231 byte
 
 ## Quickstart
 
+### Try on your own hardware
+
+Open **Try on your own hardware** at the bottom of the Hardware card and choose **Apple Silicon Mac**, **64-bit Windows**, or **64-bit Linux**. When a build is published, the link downloads one archive and the dialog shows how to extract and launch it. The app runs locally and opens in your browser; no Python installation is needed. Stop it by closing the launcher window or pressing Ctrl+C in the terminal you used to launch it. If you launched from Finder, quit Image Classifier Lab in Activity Monitor.
+
+On Windows and Linux, the same build enables the GPU option if PyTorch finds a compatible NVIDIA GPU and CUDA 12.8 driver. Otherwise, the GPU option is disabled and the app runs on the CPU. Built-in shapes in From Scratch mode work offline. Pretrained weights and built-in photos can require a first-use download.
+
+For maintainers: the [Standalone builds workflow](.github/workflows/standalone.yml) stages versioned archives and checksums on macOS 15, Windows Server 2022, and Ubuntu 22.04. Run it manually, or add `[stage standalone]` to the head commit message when pushing changes to the packaging files or workflow. Before publishing, sign the applicable builds and test the extracted archives on the target systems. Run `python packaging/smoke.py <launcher> --device gpu` on a supported GPU and use `--device cpu-only` to check the Windows/Linux fallback. Release assets must be under 2 GiB each for GitHub Releases; use an approved download host for larger files. Configure the deployed app with direct HTTPS asset URLs in `IMAGE_CLASSIFIER_LAB_MACOS_DOWNLOAD_URL`, `IMAGE_CLASSIFIER_LAB_WINDOWS_DOWNLOAD_URL`, and `IMAGE_CLASSIFIER_LAB_LINUX_DOWNLOAD_URL`. Omit a setting until its build is ready; the dialog marks it unavailable.
+
+### From source
+
 Python 3.11 or newer.
 
 ```bash
@@ -140,7 +150,7 @@ The first Pretrained run downloads the ImageNet ResNet-18 weights, about 45 MB, 
 3. Pretrained mode loads `ResNet18_Weights.IMAGENET1K_V1`, replaces the 1000-way layer with one for your classes, freezes the backbone, and leaves its BatchNorm layers in evaluation mode. The ImageNet running statistics stay fixed while the new layer trains. From Scratch mode builds the same ResNet-18 with `weights=None` and trains every parameter. The new final layer starts random in both modes.
 4. Adam steps on the trainable parameters. The plotted loss is the mean cross-entropy per image: the sum of the per-image losses divided by the number of images scored.
 5. After each From Scratch epoch, BatchNorm's stored averages are recomputed from the training images. On a handful of images the default momentum would leave those averages near their initialization, and the validation loss would describe that mismatch. Pretrained mode leaves the ImageNet statistics where they are.
-6. One figure shows training and validation loss, and training and validation accuracy. Under it, a confusion matrix and per-class accuracy on the holdout. A short note says whether the two losses moved together. A table keeps the last few runs, so a learning-rate sweep or a Pretrained versus From Scratch pair can be compared after the charts move on.
+6. Training Results shows training and validation loss and accuracy, plus a confusion matrix and per-class accuracy on the holdout for the selected run. Use Training History to compare runs from a learning-rate sweep or a Pretrained versus From Scratch pair.
 7. Prediction resizes and normalizes one image the same way as validation. The percent beside the label is that image's softmax share across your classes.
 
 The seed sets initialization, the holdout, the shuffle order, and the augmentation sequence. The same seed on a CPU repeats the run. GPU kernels can still differ by a small amount.
