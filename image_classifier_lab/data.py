@@ -202,6 +202,11 @@ def prepare_image(image: Image.Image) -> Image.Image:
     return resized
 
 
+def image_fingerprint(image: Image.Image) -> bytes:
+    """Identify exact duplicates after the model's RGB resize."""
+    return hashlib.sha256(prepare_image(image).tobytes()).digest()
+
+
 def apply_augmentation(
     image: Image.Image,
     generator: torch.Generator,

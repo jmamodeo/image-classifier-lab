@@ -56,14 +56,16 @@ paragraphs = [
 [exercise]
 changed = []
 instructions = """\
-  Use the built-in shapes and leave every sidebar setting at its default. If \
+  Use the built-in shapes at Small class size and leave the sidebar at its defaults. If \
   the selected training run already matches that, read it. Otherwise train once. Read the \
-  confusion matrix and the per-class table. If you have a picture of a circle, \
-  a square, or a triangle, use Try an image as well."""
+  confusion matrix and the per-class table. Then choose Built-in shapes in Testing \
+  and click Test images. These pictures are different from both the training and \
+  validation images. Try Built-in images with the same model to see what happens \
+  when the expected classes are ones it cannot predict."""
 look_for = """\
   Which cells are off the diagonal, and how many validation images each \
   percent in the table is made of. A perfect row on two images is those two \
-  images. If you classify a new picture, read the bar chart of shares next to \
+  images. Select a test picture and read the bar chart of shares next to \
   the winning percent."""
 question = """\
   The model assigns 95% to the wrong class. What is that 95%, and what is 100 \

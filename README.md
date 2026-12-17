@@ -14,7 +14,13 @@ The **Hardware** sidebar lets you choose where to train, which inference backend
 
 A row of numbered buttons picks the lesson. The selected lesson stays fully visible in its panel, and only its diagrams are drawn. The chosen lesson is kept in the page address, for example `?lesson=neuron`, so a refresh or a shared link opens the same lesson. A bar counts how many exercises have been marked done, and a ✓ marks each lesson whose exercises are all done. Marking an exercise done is a checkbox, not a gate. Learning-mode parameter counts are explained in Lessons 2 and 6.
 
-The **Training** and **Testing** cards each have **Images**, **History**, and **Results** sections. In Training, pick a data source and train a model; uploads start with three classes and support two to eight. Select a row in Training History to see its metrics and charts. In Testing, upload an image and click **Test image** to run the selected training model. Selecting a test row shows the stored image and prediction, even after you switch training models. Each successful run goes to the top of its own table and is selected automatically. Each card keeps the latest eight runs for the current session only.
+The **Training** and **Testing** cards each have **Images**, **History**, and **Results** sections. In Training, pick a data source and train a model; uploads start with three classes and support two to eight. Select a row in Training History to see its metrics and charts and to choose the model for Testing.
+
+Both cards offer **Class Size** for **Built-in shapes** and **Built-in images**: **Small** by default (10 per class, 30 total), **Medium** (50 per class, 150 total), or **Large** (100 per class, 300 total). Each size previews a different set of thumbnails. Training counts are before the validation split. Testing uses fresh shape renders or curated photos from the official CIFAR-10 test split. It excludes exact copies of training and validation images and requires the selected count in all three classes. You can try a mismatched collection to see what the model does when its classes don't fit.
+
+For Testing uploads, add as many sets as you need and fill in **Class expected** for any set you want scored. Click **Test images** to classify the whole collection. Every image gets a prediction and confidence; only labeled images count toward test accuracy. In Results, choose an expected class or **Unlabeled**, then use the slider to browse images in that group.
+
+Each successful run goes to the top of its History table and is selected automatically. Both tables lead with accuracy, total time, hardware, and precision; scroll right for the dataset and saved settings while the run number stays visible. Testing History shows test accuracy on scored images, warmed-up time per image, and a copy of the model's training settings. Select a test row and click **View training run** to open its source row without training or testing again. Each card keeps the latest eight runs for the current session; the saved settings stay with a test run even after its source row ages out.
 
 Each lesson states its objectives, explains the idea with a diagram or a count taken from this model, and ends with exercises. Each exercise names which settings to change, lists the ones to leave at their defaults, says what to look for, and hides a short check in a popover until you open it.
 
@@ -37,7 +43,7 @@ The diagrams are drawn in the app. A few of them are labeled as sketches or sche
 
 ## What a run looks like
 
-Built-in drawings, eight per class. Lessons 2 and 6 count trainable parameters before any training starts. For three classes that is 1,539 in Pretrained mode and all 11,178,051 in From Scratch mode.
+This earlier run used eight built-in drawings per class. Lessons 2 and 6 count trainable parameters before any training starts. For three classes that is 1,539 in Pretrained mode and all 11,178,051 in From Scratch mode.
 
 ![Built-in circles, squares, and triangles, the parameter cards, and four augmented draws of a training square beside the validation square.](docs/augmentation.png)
 
@@ -63,9 +69,11 @@ The chart screenshots above are a default run: Pretrained mode, CPU, Adam at lea
 
 ## Hardware controls and measurements
 
-The **Hardware** sidebar has **Training**, **Testing**, and **Precision** controls. Training always uses float32 on CPU, CUDA, or Metal (MPS). **Test image** uses the device that trained the selected model. Unavailable choices are disabled.
+The **Hardware** sidebar has **Training**, **Testing**, and **Precision** controls. Training always uses float32 on CPU, CUDA, or Metal (MPS). **Test images** runs the selected Training History model on the chosen **Testing** hardware, even if it trained on a different device. Unavailable choices are disabled.
 
-The **Testing** hardware controls select one configuration for Lesson 8 inference measurements. CPU or GPU alone runs on float32 PyTorch, as in training. Combinations run on Core ML at the selected precision: CPU + GPU uses CPU_AND_GPU, CPU + Neural Engine uses CPU_AND_NE, and all three use ALL. Neural Engine requires CPU, Apple silicon, and Core ML. Core ML chooses where each layer runs, so a combination may not be faster. Without Core ML, Testing is a CPU/GPU choice like Training. The default is CPU. **Measure on-device inference** prepares a Core ML package only when the configuration needs one. Switch precision to compare size, median latency, top-1 agreement, and the largest probability difference against float32 PyTorch.
+The **Testing** hardware controls apply to both collections and Lesson 8. CPU or GPU alone runs on float32 PyTorch, as in training. Combinations run on Core ML at the selected precision: CPU + GPU uses CPU_AND_GPU, CPU + Neural Engine uses CPU_AND_NE, and all three use ALL. Neural Engine requires CPU, Apple silicon, and Core ML. Core ML chooses where each layer runs, so a combination may not be faster. Without Core ML, Testing is a CPU/GPU choice like Training. The default is CPU.
+
+To compare the wait, run the same collection and model with different Testing hardware. Every backend handles one image at a time. **Total testing time** includes setup, warm-up, and preparing saved previews; **Time per image** measures image preparation and prediction after warm-up. In Lesson 8, **Measure on-device inference** times repeated predictions on one validation image. Switch precision there to compare size, median latency, top-1 agreement, and the largest probability difference against float32 PyTorch.
 
 The counts are computed from this ResNet-18 at the class count and batch size in the sidebar. A multiply-add is one multiplication of a weight by an input, added into a total, inside a convolution or a linear layer. Bias, BatchNorm, ReLU, and pooling are left out of the count. FLOPs, on this page, are twice the multiply-adds. A training step also runs a backward pass, which is not in that number.
 
@@ -89,7 +97,7 @@ An earlier Lesson 8 on the same Mac, with the then-available Core ML settings in
 
 The measurements below came from that Mac on 2026-11-19, with other programs running, so treat them as one machine on one afternoon, not a benchmark. PyTorch publishes no Intel Mac wheels after 2.2, so this run used Python 3.12.16, PyTorch 2.2.2, and coremltools 9.0 rather than the `requirements.txt` pins.
 
-Training seconds per epoch on the built-in shapes (median of 3 epochs; 64 images per class gives 153 training images; the default 8 per class gives 18). Metal (MPS) is the Mac's Metal GPU:
+Training seconds per epoch on the built-in shapes (earlier runs, median of 3 epochs; 64 images per class gave 153 training images and 8 per class gave 18). Metal (MPS) is the Mac's Metal GPU:
 
 | Mode | Training images | Batch | CPU s/epoch | Metal (MPS) s/epoch |
 | --- | --- | --- | --- | --- |
@@ -120,11 +128,17 @@ The float32 package was 44,726,483 bytes and the float16 package 22,383,231 byte
 
 ### Try on your own hardware
 
-Open **Try on your own hardware** at the bottom of the Hardware card and choose **Apple Silicon Mac**, **64-bit Windows**, or **64-bit Linux**. When a build is published, the link downloads one archive and the dialog shows how to extract and launch it. The app runs locally and opens in your browser; no Python installation is needed. Stop it by closing the launcher window or pressing Ctrl+C in the terminal you used to launch it. If you launched from Finder, quit Image Classifier Lab in Activity Monitor.
+In the hosted lab, click **Run locally** at the bottom of the **Settings** sidebar, choose your platform, and extract the download. Open the versioned folder (for example, `image-classifier-lab-v1.1.1`) and keep `app.zip` beside the launcher; there's no need to extract `app.zip` yourself. On Apple silicon, double-click `launch.command` in Finder. On Windows x64, right-click `launch.ps1` and choose **Run with PowerShell** if your system offers it. On Linux x64, open a terminal in that folder and run `./launch` (the launcher uses `curl`, `tar`, `unzip`, and `sha256sum`). Follow your system's normal security prompts or ask your administrator if running scripts is restricted.
 
-On Windows and Linux, the same build enables the GPU option if PyTorch finds a compatible NVIDIA GPU and CUDA 12.8 driver. Otherwise, the GPU option is disabled and the app runs on the CPU. Built-in shapes in From Scratch mode work offline. Pretrained weights and built-in photos can require a first-use download.
+The first launch needs internet access and installs Python and dependencies in your user data folder, without changing your system Python. The lab opens in your browser; keep the terminal open while you use it and press Ctrl+C there to stop. Later launches reuse the same version. **To update, download and extract the new package.**
 
-For maintainers: the [Standalone builds workflow](.github/workflows/standalone.yml) stages versioned archives and checksums on macOS 15, Windows Server 2022, and Ubuntu 22.04. Run it manually, or add `[stage standalone]` to the head commit message when pushing changes to the packaging files or workflow. Before publishing, sign the applicable builds and test the extracted archives on the target systems. Run `python packaging/smoke.py <launcher> --device gpu` on a supported GPU and use `--device cpu-only` to check the Windows/Linux fallback. Release assets must be under 2 GiB each for GitHub Releases; use an approved download host for larger files. Configure the deployed app with direct HTTPS asset URLs in `IMAGE_CLASSIFIER_LAB_MACOS_DOWNLOAD_URL`, `IMAGE_CLASSIFIER_LAB_WINDOWS_DOWNLOAD_URL`, and `IMAGE_CLASSIFIER_LAB_LINUX_DOWNLOAD_URL`. Omit a setting until its build is ready; the dialog marks it unavailable.
+**To uninstall**, stop the lab, then run `uninstall.command` on Mac, `uninstall.ps1` with PowerShell on Windows, or `./uninstall` on Linux. Confirm the location shown. It removes all the lab's installed versions, private Python and virtual environments, and private caches, including downloaded model weights and example images. It leaves the downloaded ZIP, extracted launch files, browser data, and any exports you saved elsewhere alone. Shared caches from older releases aren't deleted because other apps may use them.
+
+On Windows and Linux, the first install includes CUDA 12.8 PyTorch libraries, which may take a large download. The same launcher uses the GPU if a compatible NVIDIA device and driver are available, or runs on CPU if not. Apple silicon uses Metal when available. After setup, built-in shapes in From Scratch mode work offline. Pretrained weights and built-in photos can require a first-use download.
+
+For maintainers: the [Local launchers workflow](.github/workflows/standalone.yml) stages three versioned ZIPs with SHA-256 checksums. Each includes the same fixed app archive, so there is no separate source asset to upload. Run it manually or use `[stage launchers]` in the head commit message for an eligible push. Before publishing, test the scripts on the target systems, including real GPU hardware before claiming acceleration is verified. Upload the assets under a **new** release tag that matches the version in `pyproject.toml`. Set `IMAGE_CLASSIFIER_LAB_MACOS_DOWNLOAD_URL`, `IMAGE_CLASSIFIER_LAB_WINDOWS_DOWNLOAD_URL`, and `IMAGE_CLASSIFIER_LAB_LINUX_DOWNLOAD_URL` to those versioned download URLs. Leave an unset platform unavailable.
+
+For private testing, stage from a worktree with `python packaging/archive.py --preview`, serve the artifacts on loopback, and point a loopback-bound Streamlit preview at the staged ZIPs. The archive server should return `Content-Disposition: attachment`. Use `python packaging/smoke.py --platform macos-arm64 --device gpu` (or `windows-x64`/`linux-x64` with `--device cpu-only` on CPU-only machines) with Playwright and Pillow installed for a clean install and browser smoke check.
 
 ### From source
 

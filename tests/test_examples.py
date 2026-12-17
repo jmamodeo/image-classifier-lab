@@ -13,13 +13,17 @@ import pytest
 from PIL import Image
 
 from image_classifier_lab import examples
-from image_classifier_lab.data import split_dataset
+from image_classifier_lab.data import image_fingerprint, split_dataset
 from image_classifier_lab.examples import (
+    BUILTIN_CLASS_SIZES,
     EXAMPLE_IMAGES_PER_CLASS,
     PUBLIC_IMAGES_PER_CLASS,
     PUBLIC_LABELS,
     make_cifar_dataset,
+    make_cifar_test_candidates,
     make_shape_dataset,
+    make_shape_test_candidates,
+    select_test_groups,
 )
 
 
@@ -41,7 +45,67 @@ def test_shapes_can_be_split() -> None:
     assert len(split.val_images) == 6
 
 
-def test_public_cifar_subset_is_labeled_and_deterministic(tmp_path) -> None:
+def test_shape_tests_are_disjoint_and_replace_seen_examples_with_reserves() -> None:
+    large = BUILTIN_CLASS_SIZES["Large"]
+    training = make_shape_dataset(large)
+    candidates = make_shape_test_candidates(large)
+    seen = {image_fingerprint(image) for group in training for image in group.images}
+    available = select_test_groups(candidates, frozenset(seen), images_per_class=large)
+    first_test = image_fingerprint(available[0].images[0])
+    seen.add(first_test)
+    groups = select_test_groups(candidates, frozenset(seen), images_per_class=large)
+    assert [group.label for group in groups] == [group.label for group in training]
+    assert [len(group.images) for group in groups] == [100, 100, 100]
+    heldout = [image_fingerprint(image) for group in groups for image in group.images]
+    assert len(set(heldout)) == 300 and not set(heldout) & seen
+    for size in (10, 50):
+        smaller = select_test_groups(candidates, frozenset(seen), images_per_class=size)
+        assert [group.images for group in smaller] == [group.images[:size] for group in groups]
+    exhausted = frozenset(
+        image_fingerprint(image) for group in candidates for image in group.images
+    )
+    assert not any(
+        group.images for group in select_test_groups(candidates, exhausted, images_per_class=10)
+    )
+
+
+def test_public_test_candidates_are_loaded_from_the_official_test_split(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeCIFAR10:
+        class_to_idx = {label: index for index, label in enumerate(PUBLIC_LABELS)}
+
+        def __init__(self, *, root: str, train: bool, download: bool):
+            assert Path(root) == tmp_path
+            assert not train and not download
+
+        def __getitem__(self, index: int):
+            target = next(
+                self.class_to_idx[label]
+                for label, indexes in examples._CIFAR_TEST_INDEXES.items()
+                if index in indexes
+            )
+            color = (index >> 8, index % 256, target)
+            return Image.new("RGB", (32, 32), color), target
+
+    monkeypatch.setattr("torchvision.datasets.CIFAR10", FakeCIFAR10)
+    candidates = make_cifar_test_candidates(str(tmp_path))
+    groups = select_test_groups(candidates, frozenset(), images_per_class=100)
+    assert [(group.label, len(group.images)) for group in groups] == [
+        (label, 100) for label in PUBLIC_LABELS
+    ]
+    assert all(len(group.images) > 100 for group in candidates)
+
+
+@pytest.mark.parametrize("explicit_root", [True, False])
+def test_public_cifar_subset_is_labeled_and_deterministic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, explicit_root: bool
+) -> None:
+    local_cache = tmp_path / "lab-cache"
+    monkeypatch.setenv("IMAGE_CLASSIFIER_LAB_CACHE_DIR", str(local_cache))
+    expected_root = tmp_path if explicit_root else local_cache / "cifar10"
+
     class FakeCIFAR10:
         class_to_idx = {
             "airplane": 0,
@@ -49,7 +113,8 @@ def test_public_cifar_subset_is_labeled_and_deterministic(tmp_path) -> None:
             "bird": 2,
         }
 
-        def __init__(self, **_kwargs):
+        def __init__(self, *, root, **_kwargs):
+            assert Path(root) == expected_root
             self.targets = [0] * 30 + [1] * 30 + [2] * 30
 
         def __getitem__(self, index):
@@ -60,12 +125,12 @@ def test_public_cifar_subset_is_labeled_and_deterministic(tmp_path) -> None:
         first = make_cifar_dataset(
             images_per_class=PUBLIC_IMAGES_PER_CLASS,
             seed=0,
-            root=str(tmp_path),
+            root=str(tmp_path) if explicit_root else None,
         )
         second = make_cifar_dataset(
             images_per_class=PUBLIC_IMAGES_PER_CLASS,
             seed=0,
-            root=str(tmp_path),
+            root=str(tmp_path) if explicit_root else None,
         )
 
     assert [group.label for group in first] == list(PUBLIC_LABELS)

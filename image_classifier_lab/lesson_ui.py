@@ -191,10 +191,6 @@ def render_curriculum(snapshot: LabSnapshot) -> None:
     """
     _sync_exercise_done()
     st.subheader("Lessons", anchor=LESSONS_ANCHOR)
-    st.caption(
-        "Read one lesson at a time. Its exercises name the sidebar settings to "
-        "change, and you try them in the lab below."
-    )
     completed = _exercise_done()
     done = len(completed & _EXERCISE_IDS)
     st.progress(done / len(_EXERCISE_IDS))
@@ -236,13 +232,13 @@ def _lesson_picked() -> None:
         st.session_state[_JUMP_KEY] = st.session_state.get(_JUMP_KEY, 0) + 1
 
 
-def jump_script(nonce: int, *, in_iframe: bool = False) -> str:
-    """Reveal the lesson picker after navigating from farther down the page."""
+def jump_script(nonce: int, *, in_iframe: bool = False, anchor: str = LESSONS_ANCHOR) -> str:
+    """Reveal a heading after navigating from farther down the page."""
     document = "window.parent.document" if in_iframe else "document"
     # A new script source makes the browser run it even on repeated jumps.
     return f"""<script>/* lesson jump {nonce} */
 requestAnimationFrame(() => {{
-    const heading = {document}.getElementById({LESSONS_ANCHOR!r});
+    const heading = {document}.getElementById({anchor!r});
     if (heading && heading.getBoundingClientRect().top < 0) {{
         heading.scrollIntoView({{behavior: "smooth", block: "start"}});
     }}
@@ -255,10 +251,14 @@ def _jump_to_lessons() -> None:
     if requested == st.session_state.get(_JUMPED_KEY, 0):
         return
     st.session_state[_JUMPED_KEY] = requested
+    scroll_to_heading(LESSONS_ANCHOR, requested)
+
+
+def scroll_to_heading(anchor: str, nonce: int) -> None:
     if "unsafe_allow_javascript" in inspect.signature(st.html).parameters:
-        st.html(jump_script(requested), unsafe_allow_javascript=True)
+        st.html(jump_script(nonce, anchor=anchor), unsafe_allow_javascript=True)
     else:
-        components.html(jump_script(requested, in_iframe=True), height=0)
+        components.html(jump_script(nonce, in_iframe=True, anchor=anchor), height=0)
 
 
 def _exercise_done() -> set[str]:

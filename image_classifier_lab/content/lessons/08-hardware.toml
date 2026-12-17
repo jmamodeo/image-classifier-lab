@@ -87,12 +87,18 @@ paragraphs = [
     for less energy, though the actual latency and energy depend on the \
     machine and the model.""",
   """\
-    Inference measurements use the hardware you check under Testing. One device runs on PyTorch, as \
+    Collections in Testing and inference measurements here use the hardware you check under \
+    Testing. One device runs on PyTorch, as \
     in training. A combination runs on Core ML: CPU and GPU, CPU and Neural \
     Engine, or all three (Core ML ALL). Core ML has no Neural-Engine-only \
     setting, so the Neural Engine needs CPU. These settings say what Core ML \
     may use, not what it did use; it picks a unit for each layer, and moving \
     data between units costs time, so more hardware is not always faster.""",
+  """\
+    To feel the difference in wait time, test the same collection and model \
+    on two configurations. Try Large with built-in images or shapes. The \
+    history shows total testing time including setup and the warmed-up \
+    time per image, which helps explain when a small speedup adds up.""",
   """\
     Float16 takes half as many bytes per weight as float32, but the package \
     also includes other data. Rounding can move the scores without changing \

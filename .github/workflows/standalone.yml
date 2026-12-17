@@ -1,20 +1,41 @@
-name: Standalone builds
+name: Local launchers
 
 on:
   workflow_dispatch:
   push:
     paths:
       - .github/workflows/standalone.yml
+      - .streamlit/config.toml
+      - image_classifier_lab/**
+      - main.py
       - packaging/**
+      - pyproject.toml
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[stage standalone]')
+  stage:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[stage launchers]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python packaging/archive.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-classifier-lab-launchers
+          path: artifacts/*
+          if-no-files-found: error
+          compression-level: 0
+
+  smoke:
+    needs: stage
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -22,15 +43,12 @@ jobs:
           - platform: macos-arm64
             runner: macos-15
             smoke-device: cpu
-            executable: dist/Image Classifier Lab.app/Contents/MacOS/Image Classifier Lab
           - platform: windows-x64
             runner: windows-2022
             smoke-device: cpu-only
-            executable: dist/image-classifier-lab/Image Classifier Lab.exe
           - platform: linux-x64
             runner: ubuntu-22.04
             smoke-device: cpu-only
-            executable: dist/image-classifier-lab/image-classifier-lab
     env:
       MPLBACKEND: Agg
     steps:
@@ -38,20 +56,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install Mac PyTorch
-        if: runner.os == 'macOS'
-        run: |
-          python -c "import platform; assert platform.machine() == 'arm64', platform.machine()"
-          python -m pip install --no-cache-dir torch==2.11.0 torchvision==0.26.0
-      - name: Install CUDA-enabled PyTorch
-        if: runner.os != 'macOS'
-        run: |
-          python -m pip install --no-cache-dir torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
-          python -c "import torch; assert torch.version.cuda is not None"
-      - name: Install app and build dependencies
-        run: python -m pip install --no-cache-dir -e . -r packaging/requirements.txt
-      - name: Freeze the app
-        run: python -m PyInstaller --noconfirm packaging/lab.spec
+      - name: Install smoke test tools
+        run: python -m pip install "playwright>=1.52,<2" "pillow>=10,<14"
       - name: Install Chromium for smoke test
         if: runner.os != 'Linux'
         run: python -m playwright install chromium
@@ -59,12 +65,4 @@ jobs:
         if: runner.os == 'Linux'
         run: python -m playwright install --with-deps chromium
       - name: Smoke-test the launcher
-        run: python packaging/smoke.py "${{ matrix.executable }}" --device "${{ matrix.smoke-device }}"
-      - name: Archive the standalone build
-        run: python packaging/archive.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: image-classifier-lab-${{ matrix.platform }}
-          path: artifacts/*
-          if-no-files-found: error
-          compression-level: 0
+        run: python packaging/smoke.py --platform "${{ matrix.platform }}" --device "${{ matrix.smoke-device }}"

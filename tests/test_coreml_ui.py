@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 from streamlit.testing.v1 import AppTest
 from torch import nn
 
-from image_classifier_lab.coreml import Export, Timing, Verification
+from image_classifier_lab.coreml import WARMUP_RUNS, Export, Timing, Verification
 from image_classifier_lab.examples import make_shape_dataset
 from image_classifier_lab.hardware import detect_hardware
 from image_classifier_lab.lesson_ui import DONE_KEY, LESSON_KEY, LESSON_PARAM
@@ -38,6 +39,7 @@ def _artifact(model: nn.Module) -> Artifact:
         mode=LearningMode.NOVEL,
         val_images=tuple(group.images[0] for group in make_shape_dataset(images_per_class=2)),
         run_id=1,
+        image_fingerprints=frozenset(),
         record=make_run_record(
             result,
             mode="From Scratch",
@@ -109,18 +111,22 @@ def _measure_button(app: AppTest):
 def test_without_coreml_testing_is_a_device_choice(monkeypatch: pytest.MonkeyPatch) -> None:
     app = _hardware_app(monkeypatch, "linux", "x86_64")
     assert not app.exception
-    assert "Hardware" in [item.value for item in app.sidebar.subheader]
+    hardware = next(item for item in app.sidebar.subheader if item.value == "Hardware")
+    assert not hardware.proto.help
     training = next(item for item in app.sidebar.radio if item.label == "Training")
-    assert training.options == ["CPU"] and not training.help
+    assert training.options == ["CPU"]
+    assert "next training run" in training.help
     assert app.sidebar.radio(key="training-gpu-unavailable").disabled
     inference = app.sidebar.radio(key="inference-device")
     assert inference.label == "Testing" and inference.options == ["CPU"]
+    assert "Lesson 8" in inference.help
     unavailable_gpu = app.sidebar.radio(key="inference-gpu-unavailable")
     assert unavailable_gpu.disabled and unavailable_gpu.value is None
     assert not [item for item in app.sidebar.checkbox if (item.key or "").startswith("inference-")]
     precision = app.sidebar.radio(key="coreml_precision")
     assert precision.options == ["float32", "float16"] and precision.value == "float32"
-    assert not precision.help and not precision.proto.horizontal
+    assert "Core ML precision" in precision.help
+    assert not precision.proto.horizontal
 
 
 def test_coreml_unavailable_on_mac_uses_device_choice(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -137,7 +143,8 @@ def test_coreml_checkboxes_start_on_cpu_and_need_cpu_for_neural_engine(
 ) -> None:
     app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True)
     assert not app.exception
-    assert "**Testing**" in [item.value for item in app.sidebar.markdown]
+    testing = next(item for item in app.sidebar.markdown if item.value == "**Testing**")
+    assert "Lesson 8" in testing.proto.help
     assert [
         (item.label, item.value)
         for item in app.sidebar.checkbox
@@ -146,6 +153,63 @@ def test_coreml_checkboxes_start_on_cpu_and_need_cpu_for_neural_engine(
     assert not app.sidebar.checkbox(key="inference-CPU_AND_NE").disabled
     app.sidebar.checkbox(key="inference-cpu").uncheck().run()
     assert app.sidebar.checkbox(key="inference-CPU_AND_NE").disabled
+
+
+def test_collections_use_the_sidebar_backend_and_keep_prior_run_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True, trained=True)
+    exports = []
+    coreml_calls = []
+    pytorch_calls = []
+    exported = Export(b"zip", 3, "float16", None)
+
+    def export(_model, _labels, _images, precision, *, verify):
+        exports.append((precision, verify))
+        return exported
+
+    @contextmanager
+    def prepare(package, labels, backend):
+        assert package is exported and labels == ("circle", "square", "triangle")
+
+        def predict(_image):
+            coreml_calls.append(backend)
+            return (0.8, 0.1, 0.1)
+
+        yield predict
+
+    def pytorch(_model, batch, device):
+        pytorch_calls.append((len(batch), device))
+        return [[0.8, 0.1, 0.1]]
+
+    monkeypatch.setattr("image_classifier_lab.ui.export_model", export)
+    monkeypatch.setattr("image_classifier_lab.ui.coreml_predictor", prepare)
+    monkeypatch.setattr("image_classifier_lab.ui.predict_batch_probabilities", pytorch)
+    app.sidebar.checkbox(key="inference-cpu").uncheck()
+    app.radio(key="testing-source").set_value("shapes").run()
+    assert app.button(key="test_image").disabled
+    assert any("Select Testing hardware" in item.value for item in app.info)
+    app.sidebar.checkbox(key="inference-cpu").check().run()
+    app.button(key="test_image").click().run()
+    assert pytorch_calls == [(1, "cpu")] * (WARMUP_RUNS + 30)
+
+    app.sidebar.checkbox(key="inference-CPU_AND_NE").check()
+    app.sidebar.checkbox(key="inference-mps").check()
+    app.sidebar.radio(key="coreml_precision").set_value("float16").run()
+    app.button(key="test_image").click().run()
+    assert not app.exception and not app.error
+    assert exports == [("float16", False)]
+    assert coreml_calls == ["ALL"] * (WARMUP_RUNS + 30)
+    assert pytorch_calls == [(1, "cpu")] * (WARMUP_RUNS + 30)
+    history = app.dataframe[1].value
+    assert history["Images tested"].tolist() == [30, 30]
+    assert history["Testing hardware"].tolist() == ["CPU + GPU + Neural Engine", "CPU"]
+    assert history["Testing precision"].tolist() == ["float16", "float32"]
+    assert history["Training hardware"].tolist() == ["CPU", "CPU"]
+    assert history["Training precision"].tolist() == ["float32", "float32"]
+    app.session_state["testing-history-table-2"] = {"selection": {"rows": [1]}}
+    app.run()
+    assert app.text_input(key="testing-result-predicted-1-0").value == "circle"
 
 
 def test_intel_mac_disables_neural_engine(monkeypatch: pytest.MonkeyPatch) -> None:

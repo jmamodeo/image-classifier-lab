@@ -101,7 +101,7 @@ def plot_probabilities(class_names: Sequence[str], probabilities: Sequence[float
     """Horizontal bars of softmax share. The leading class is drawn in the train color."""
     if len(class_names) != len(probabilities) or not probabilities:
         raise ValueError("class_names and probabilities must be the same non-empty length.")
-    figure, axis = plt.subplots(figsize=(5.4, 2.8), dpi=120, constrained_layout=True)
+    figure, axis = plt.subplots(figsize=(5.4, 5.4), dpi=120, constrained_layout=True)
     figure.patch.set_facecolor("white")
     winner = max(range(len(probabilities)), key=lambda index: probabilities[index])
     colors = [
@@ -111,7 +111,6 @@ def plot_probabilities(class_names: Sequence[str], probabilities: Sequence[float
     axis.barh(positions, [value * 100 for value in probabilities], color=colors)
     axis.set_yticks(positions, labels=list(class_names))
     axis.set_xlim(0, 100)
-    axis.set_xlabel("Softmax share (%)")
     axis.invert_yaxis()
     _quiet_axis(axis)
     axis.grid(False)

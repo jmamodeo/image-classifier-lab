@@ -1,4 +1,4 @@
-"""Published standalone builds, handed directly to the browser."""
+"""Versioned local launchers, handed directly to the browser."""
 
 from __future__ import annotations
 
@@ -14,17 +14,20 @@ _BUILDS = (
     (
         "MACOS",
         "Apple Silicon Mac",
-        "Unzip the download, then open Image Classifier Lab.app.",
+        "Extract the download and open the versioned image-classifier-lab folder. "
+        "Double-click launch.command in Finder.",
     ),
     (
         "WINDOWS",
         "Windows (64-bit)",
-        "Extract the ZIP, then double-click Image Classifier Lab.exe in the extracted folder.",
+        "Extract the download and open the versioned image-classifier-lab folder. "
+        "Right-click launch.ps1 and choose Run with PowerShell if available.",
     ),
     (
         "LINUX",
         "Linux (64-bit)",
-        "Extract the .tar.gz, then run ./image-classifier-lab from the extracted folder.",
+        "Extract the download and open a terminal in the versioned image-classifier-lab folder. "
+        "Run ./launch.",
     ),
 )
 _LOG = logging.getLogger(__name__)
@@ -37,8 +40,13 @@ def _asset_url(platform: str) -> str | None:
         return None
     try:
         parsed = urlsplit(url)
+        local_preview = (
+            parsed.scheme == "http"
+            and parsed.hostname == "127.0.0.1"
+            and st.get_option("server.address") == "127.0.0.1"
+        )
         if (
-            parsed.scheme == "https"
+            (parsed.scheme == "https" or local_preview)
             and parsed.hostname
             and parsed.username is None
             and parsed.password is None
@@ -47,13 +55,24 @@ def _asset_url(platform: str) -> str | None:
             return url
     except ValueError:
         pass
-    _LOG.error("%s must be a public HTTPS URL for a release asset.", setting)
+    _LOG.error(
+        "%s must be an HTTPS release URL, or an HTTP URL on 127.0.0.1 "
+        "when the app is bound to 127.0.0.1.",
+        setting,
+    )
     return None
 
 
 @st.dialog("Try on your own hardware", width="small")
 def _download_dialog() -> None:
-    st.write("Choose your platform. The app includes Python and runs locally in your browser.")
+    st.write(
+        "Choose your platform. The first launch downloads Python and dependencies, "
+        "then opens the lab in your browser. To update, download and extract the new package."
+    )
+    st.caption(
+        "To remove the local installation and its caches, close the lab "
+        "and run the uninstall command included in the download."
+    )
     javascript = "unsafe_allow_javascript" in inspect.signature(st.html).parameters
     options = []
     for platform, label, instructions in _BUILDS:
@@ -64,7 +83,8 @@ def _download_dialog() -> None:
         hidden = ' hidden=""' if javascript else ""
         options.append(
             f'<li><a href="{html.escape(url, quote=True)}" rel="noopener">{label}</a>'
-            f'<p aria-live="polite"{hidden}>{instructions} '
+            f'<p aria-live="polite"{hidden}>{html.escape(instructions)} '
+            "Keep app.zip next to the launcher. "
             "The file saves wherever your browser puts downloads.</p></li>"
         )
     markup = '<ul id="hardware-download-options">' + "".join(options) + "</ul>"
@@ -93,5 +113,8 @@ def _download_dialog() -> None:
 
 
 def render_hardware_download() -> None:
-    if st.button("Try on your own hardware", key="try-own-hardware", icon=":material/download:"):
-        _download_dialog()
+    if os.environ.get("IMAGE_CLASSIFIER_LAB_LOCAL_RUN") == "1":
+        return
+    with st.container(key="local-download-footer"):
+        if st.button("Run locally", key="try-own-hardware", icon=":material/download:"):
+            _download_dialog()

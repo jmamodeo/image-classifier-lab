@@ -1,7 +1,0 @@
-# Build tools for the standalone bundles. Install platform-specific PyTorch first.
-pyinstaller==6.21.0
-playwright>=1.52,<2
-streamlit==1.67.0
-coremltools==9.0
-matplotlib>=3.8,<4
-pillow>=10,<14
