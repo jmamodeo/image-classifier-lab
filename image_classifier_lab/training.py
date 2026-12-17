@@ -475,7 +475,6 @@ def train_classifier(
     return model, result
 
 
-@torch.no_grad()
 def predict_probabilities(
     model: nn.Module,
     image_batch: torch.Tensor,
@@ -484,9 +483,21 @@ def predict_probabilities(
     """Softmax scores for one image. The list sums to 1 and follows class order."""
     if image_batch.ndim != 4 or image_batch.shape[0] != 1:
         raise ValueError("expected a batch of one image.")
+    return predict_batch_probabilities(model, image_batch, device)[0]
+
+
+@torch.no_grad()
+def predict_batch_probabilities(
+    model: nn.Module, image_batch: torch.Tensor, device: torch.device | str
+) -> list[list[float]]:
+    """Return one row of softmax scores per image, in input and class order."""
+    if image_batch.ndim != 4 or not image_batch.shape[0]:
+        raise ValueError("expected a nonempty image batch.")
     device_t = torch.device(device)
     model.eval()
     model.to(device_t)
     logits = model(image_batch.to(device_t))
-    probabilities = torch.softmax(logits, dim=1).squeeze(0)
-    return [float(value) for value in probabilities.detach().cpu().tolist()]
+    if logits.ndim != 2 or logits.shape[0] != image_batch.shape[0]:
+        raise TrainingError("The saved model did not return one prediction per image. Train again.")
+    probabilities = torch.softmax(logits, dim=1)
+    return [[float(value) for value in row] for row in probabilities.cpu().tolist()]
