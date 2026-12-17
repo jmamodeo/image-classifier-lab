@@ -9,7 +9,8 @@ import sys
 import tempfile
 import time
 import zipfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -202,6 +203,8 @@ def export_model(
     class_names: Sequence[str],
     images: Sequence[Image.Image],
     precision: Precision,
+    *,
+    verify: bool = True,
 ) -> Export:
     """Convert, package, and, when possible, verify a trained model."""
     with tempfile.TemporaryDirectory() as directory:
@@ -209,7 +212,7 @@ def export_model(
         convert_model(model, class_names, path, precision)
         verification = None
         error = None
-        if coreml_prediction_available():
+        if verify and coreml_prediction_available():
             try:
                 verification = verify_model(path, model, class_names, images)
             except Exception as exc:
@@ -328,6 +331,14 @@ def benchmark_export(
         )
     if export is None:
         raise ValueError("Core ML timings need an exported package.")
+    with _unpack_export(export) as path:
+        return benchmark_model(
+            path, model, image, compute_units=units, devices=devices, warmup=warmup, runs=runs
+        )
+
+
+@contextmanager
+def _unpack_export(export: Export) -> Iterator[Path]:
     with tempfile.TemporaryDirectory() as directory:
         with zipfile.ZipFile(BytesIO(export.zip_bytes)) as archive:
             root = Path(directory).resolve()
@@ -335,12 +346,31 @@ def benchmark_export(
                 if not (root / name).resolve().is_relative_to(root):
                     raise ValueError("The package archive contains an invalid path.")
             archive.extractall(directory)
-        return benchmark_model(
-            Path(directory) / PACKAGE_NAME,
-            model,
-            image,
-            compute_units=units,
-            devices=devices,
-            warmup=warmup,
-            runs=runs,
-        )
+        yield root / PACKAGE_NAME
+
+
+@contextmanager
+def coreml_predictor(
+    export: Export, class_names: Sequence[str], compute_unit: str
+) -> Iterator[Callable[[Image.Image], tuple[float, ...]]]:
+    """Load a package once for a collection and return scores in model class order."""
+    reason = coreml_prediction_reason()
+    if reason:
+        raise RuntimeError(reason)
+    if compute_unit not in COMPUTE_UNITS:
+        raise ValueError(f"Unknown Core ML compute unit: {compute_unit}")
+
+    ct = _coremltools()
+    with _unpack_export(export) as path:
+        model = ct.models.MLModel(str(path), compute_units=getattr(ct.ComputeUnit, compute_unit))
+        probability_name = model.get_spec().description.predictedProbabilitiesName
+
+        def predict(image: Image.Image) -> tuple[float, ...]:
+            result = model.predict({"image": prepare_image(image)})
+            try:
+                scores = result[probability_name]
+                return tuple(float(scores[name]) for name in class_names)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise RuntimeError("The Core ML model returned invalid class scores.") from exc
+
+        yield predict

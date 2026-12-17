@@ -77,11 +77,11 @@ def test_app_script_boots() -> None:
     assert not app.exception
     titles = [title.value for title in app.title]
     assert "Welcome to Image Classifier Lab" in titles
-    assert not app.expander
+    assert any(item.value.startswith(f"#### 1 of 8 · {SECTIONS[0].title}") for item in app.markdown)
     assert app.button_group(key=LESSON_KEY).options == [
         f"{section.number} {section.short}" for section in SECTIONS
     ]
-    assert "Classifier" in [item.value for item in app.subheader]
+    assert [item.value for item in app.main.subheader] == ["Lessons", "Training", "Testing"]
     markdown = " ".join(getattr(item, "value", "") for item in app.markdown)
     assert "Learning objectives" in markdown
     batch = next(item for item in app.sidebar.number_input if "Batch" in item.label)
@@ -102,12 +102,12 @@ def test_exercise_done_persists_across_lessons() -> None:
     assert app.checkbox(key="done-images").value is True
     assert _exercises_marked(app) == f"1 of {total} exercises marked done."
 
-    app.button(key="lesson-next").click().run()
+    app.button_group(key=LESSON_KEY).set_value("neuron").run()
     app.slider(key="neuron-bias").set_value(1.0).run()
     assert not app.exception
     assert _exercises_marked(app) == f"1 of {total} exercises marked done."
 
-    app.button(key="lesson-previous").click().run()
+    app.button_group(key=LESSON_KEY).set_value("images").run()
     app.slider(key="norm-pixel").set_value(63).run()
     assert not app.exception
     assert app.checkbox(key="done-images").value is True

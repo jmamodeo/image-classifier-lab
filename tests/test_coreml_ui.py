@@ -1,62 +1,73 @@
-"""The export controls for a finished run."""
+"""Core ML measurements for a finished run."""
 
 from __future__ import annotations
 
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 from streamlit.testing.v1 import AppTest
 from torch import nn
 
-from image_classifier_lab.coreml import Export, Timing, Verification
+from image_classifier_lab.coreml import WARMUP_RUNS, Export, Timing, Verification
 from image_classifier_lab.examples import make_shape_dataset
 from image_classifier_lab.hardware import detect_hardware
-from image_classifier_lab.lesson_ui import DONE_KEY, LESSON_PARAM, RUN_LOG_KEY
+from image_classifier_lab.lesson_ui import DONE_KEY, LESSON_KEY, LESSON_PARAM
 from image_classifier_lab.measure import make_run_record
 from image_classifier_lab.model import LearningMode, count_parameters, create_model
 from image_classifier_lab.training import EpochMetrics, TrainResult
-from image_classifier_lab.ui import Artifact
+from image_classifier_lab.ui import TRAINING_RUNS_KEY, Artifact
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def _artifact(model: nn.Module) -> Artifact:
     trainable, total = count_parameters(model)
+    result = TrainResult(
+        history=(EpochMetrics(1, 1.0, 0.5, 1.0, 0.5),),
+        confusion=((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+        per_class_accuracy=(1.0, 1.0, 1.0),
+        trainable_parameters=trainable,
+        total_parameters=total,
+    )
     return Artifact(
         model=model,
         class_names=("circle", "square", "triangle"),
-        result=TrainResult(
-            history=(EpochMetrics(1, 1.0, 0.5, 1.0, 0.5),),
-            confusion=((1, 0, 0), (0, 1, 0), (0, 0, 1)),
-            per_class_accuracy=(1.0, 1.0, 1.0),
-            trainable_parameters=trainable,
-            total_parameters=total,
-        ),
+        result=result,
         device="cpu",
-        signature=("test-run",),
-        summary=(),
         mode=LearningMode.NOVEL,
-        train_size=3,
-        val_size=3,
-        details="Test run",
         val_images=tuple(group.images[0] for group in make_shape_dataset(images_per_class=2)),
+        run_id=1,
+        image_fingerprints=frozenset(),
+        record=make_run_record(
+            result,
+            mode="From Scratch",
+            learning_rate=0.001,
+            batch_size=4,
+            epochs=1,
+            augment=True,
+            device_label="CPU",
+            seed=0,
+        ),
     )
 
 
-@pytest.mark.skipif(sys.platform == "darwin", reason="This checks the non-macOS message")
-def test_export_from_finished_run() -> None:
+@pytest.mark.skipif(sys.platform == "darwin", reason="Checks comparison without Core ML runtime")
+def test_compare_precision_from_finished_run_without_coreml_runtime() -> None:
     app = AppTest.from_file(str(ROOT / "main.py"), default_timeout=60)
     app.query_params[LESSON_PARAM] = "hardware"
-    app.session_state["artifact"] = _artifact(create_model(3, LearningMode.NOVEL, weights=None))
+    app.session_state[TRAINING_RUNS_KEY] = (
+        _artifact(create_model(3, LearningMode.NOVEL, weights=None)),
+    )
     app.run()
     assert not app.exception
-    next(button for button in app.button if button.label == "Convert to Core ML").click().run()
+    compare = next(button for button in app.button if button.label == "Compare Core ML precision")
+    compare.click().run()
     assert not app.exception
     assert not app.error
-    assert any("Package size (float32)" in item.value for item in app.markdown)
-    assert any("Core ML runs on macOS only" in item.value for item in app.info)
-    assert len(app.get("download_button")) == 1
+    assert any("Measured float32 package" in item.value for item in app.markdown)
+    assert not app.get("download_button")
     exported = next(iter(app.session_state["coreml_exports"].values()))
     app.run()
     assert not app.exception
@@ -89,7 +100,7 @@ def _hardware_app(
     app = AppTest.from_file(str(ROOT / "main.py"), default_timeout=60)
     app.query_params[LESSON_PARAM] = "hardware"
     if trained:
-        app.session_state["artifact"] = _artifact(nn.Identity())
+        app.session_state[TRAINING_RUNS_KEY] = (_artifact(nn.Identity()),)
     return app.run()
 
 
@@ -97,21 +108,25 @@ def _measure_button(app: AppTest):
     return next(item for item in app.button if item.label == "Measure on-device inference")
 
 
-def test_without_coreml_inference_is_a_device_choice(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_without_coreml_testing_is_a_device_choice(monkeypatch: pytest.MonkeyPatch) -> None:
     app = _hardware_app(monkeypatch, "linux", "x86_64")
     assert not app.exception
-    assert "Hardware" in [item.value for item in app.sidebar.subheader]
+    hardware = next(item for item in app.sidebar.subheader if item.value == "Hardware")
+    assert not hardware.proto.help
     training = next(item for item in app.sidebar.radio if item.label == "Training")
-    assert training.options == ["CPU"] and not training.help
+    assert training.options == ["CPU"]
+    assert "next training run" in training.help
     assert app.sidebar.radio(key="training-gpu-unavailable").disabled
     inference = app.sidebar.radio(key="inference-device")
-    assert inference.label == "Inference" and inference.options == ["CPU"]
+    assert inference.label == "Testing" and inference.options == ["CPU"]
+    assert "Lesson 8" in inference.help
     unavailable_gpu = app.sidebar.radio(key="inference-gpu-unavailable")
     assert unavailable_gpu.disabled and unavailable_gpu.value is None
     assert not [item for item in app.sidebar.checkbox if (item.key or "").startswith("inference-")]
     precision = app.sidebar.radio(key="coreml_precision")
     assert precision.options == ["float32", "float16"] and precision.value == "float32"
-    assert not precision.help and not precision.proto.horizontal
+    assert "Core ML precision" in precision.help
+    assert not precision.proto.horizontal
 
 
 def test_coreml_unavailable_on_mac_uses_device_choice(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -128,6 +143,8 @@ def test_coreml_checkboxes_start_on_cpu_and_need_cpu_for_neural_engine(
 ) -> None:
     app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True)
     assert not app.exception
+    testing = next(item for item in app.sidebar.markdown if item.value == "**Testing**")
+    assert "Lesson 8" in testing.proto.help
     assert [
         (item.label, item.value)
         for item in app.sidebar.checkbox
@@ -136,6 +153,63 @@ def test_coreml_checkboxes_start_on_cpu_and_need_cpu_for_neural_engine(
     assert not app.sidebar.checkbox(key="inference-CPU_AND_NE").disabled
     app.sidebar.checkbox(key="inference-cpu").uncheck().run()
     assert app.sidebar.checkbox(key="inference-CPU_AND_NE").disabled
+
+
+def test_collections_use_the_sidebar_backend_and_keep_prior_run_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True, trained=True)
+    exports = []
+    coreml_calls = []
+    pytorch_calls = []
+    exported = Export(b"zip", 3, "float16", None)
+
+    def export(_model, _labels, _images, precision, *, verify):
+        exports.append((precision, verify))
+        return exported
+
+    @contextmanager
+    def prepare(package, labels, backend):
+        assert package is exported and labels == ("circle", "square", "triangle")
+
+        def predict(_image):
+            coreml_calls.append(backend)
+            return (0.8, 0.1, 0.1)
+
+        yield predict
+
+    def pytorch(_model, batch, device):
+        pytorch_calls.append((len(batch), device))
+        return [[0.8, 0.1, 0.1]]
+
+    monkeypatch.setattr("image_classifier_lab.ui.export_model", export)
+    monkeypatch.setattr("image_classifier_lab.ui.coreml_predictor", prepare)
+    monkeypatch.setattr("image_classifier_lab.ui.predict_batch_probabilities", pytorch)
+    app.sidebar.checkbox(key="inference-cpu").uncheck()
+    app.radio(key="testing-source").set_value("shapes").run()
+    assert app.button(key="test_image").disabled
+    assert any("Select Testing hardware" in item.value for item in app.info)
+    app.sidebar.checkbox(key="inference-cpu").check().run()
+    app.button(key="test_image").click().run()
+    assert pytorch_calls == [(1, "cpu")] * (WARMUP_RUNS + 30)
+
+    app.sidebar.checkbox(key="inference-CPU_AND_NE").check()
+    app.sidebar.checkbox(key="inference-mps").check()
+    app.sidebar.radio(key="coreml_precision").set_value("float16").run()
+    app.button(key="test_image").click().run()
+    assert not app.exception and not app.error
+    assert exports == [("float16", False)]
+    assert coreml_calls == ["ALL"] * (WARMUP_RUNS + 30)
+    assert pytorch_calls == [(1, "cpu")] * (WARMUP_RUNS + 30)
+    history = app.dataframe[1].value
+    assert history["Images tested"].tolist() == [30, 30]
+    assert history["Testing hardware"].tolist() == ["CPU + GPU + Neural Engine", "CPU"]
+    assert history["Testing precision"].tolist() == ["float16", "float32"]
+    assert history["Training hardware"].tolist() == ["CPU", "CPU"]
+    assert history["Training precision"].tolist() == ["float32", "float32"]
+    app.session_state["testing-history-table-2"] = {"selection": {"rows": [1]}}
+    app.run()
+    assert app.text_input(key="testing-result-predicted-1-0").value == "circle"
 
 
 def test_intel_mac_disables_neural_engine(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -183,7 +257,7 @@ def test_checked_hardware_runs_as_one_configuration_in_a_running_table(
             return (Timing("Core ML CPU_AND_NE", None, "Runtime failure"),)
         return (Timing(backends[0], 1.0),)
 
-    monkeypatch.setattr("image_classifier_lab.ui.export_model", convert)
+    monkeypatch.setattr("image_classifier_lab.lesson_ui.export_model", convert)
     monkeypatch.setattr("image_classifier_lab.lesson_ui.benchmark_export", measure)
     assert not app.exception
     _measure_button(app).click().run()
@@ -191,13 +265,7 @@ def test_checked_hardware_runs_as_one_configuration_in_a_running_table(
 
     app.sidebar.checkbox(key="inference-CPU_AND_NE").check()
     app.sidebar.checkbox(key="inference-mps").check().run()
-    assert any(
-        "Convert to Core ML in the lab to measure CPU + Neural Engine + GPU" in item.value
-        for item in app.info
-    )
-    assert not any(item.label == "Measure on-device inference" for item in app.button)
-
-    next(item for item in app.button if item.label == "Convert to Core ML").click().run()
+    assert calls == [("measure", None, ("cpu",))]
     _measure_button(app).click().run()
     app.sidebar.checkbox(key="inference-mps").uncheck().run()
     _measure_button(app).click().run()
@@ -209,7 +277,7 @@ def test_checked_hardware_runs_as_one_configuration_in_a_running_table(
         ("convert", "float32"),
         ("measure", "float32", ("ALL",)),
         ("measure", "float32", ("CPU_AND_NE",)),
-        ("measure", "float32", ("mps",)),
+        ("measure", None, ("mps",)),
     ]
     table = next(item.value for item in app.table if "Median ms" in item.value)
     assert table["Hardware"].tolist() == [
@@ -226,7 +294,7 @@ def test_checked_hardware_runs_as_one_configuration_in_a_running_table(
     app.sidebar.checkbox(key="inference-CPU_AND_NE").uncheck().run()
     assert any("Selected: CPU + GPU · Core ML CPU_AND_GPU" in item.value for item in app.markdown)
     app.sidebar.radio(key="coreml_precision").set_value("float16").run()
-    next(item for item in app.button if item.label == "Convert to Core ML").click().run()
+    next(item for item in app.button if item.label == "Compare Core ML precision").click().run()
     _measure_button(app).click().run()
     table = next(item.value for item in app.table if "Median ms" in item.value)
     assert table["Precision"].tolist()[-1] == "float16"
@@ -256,41 +324,30 @@ def test_conversion_and_verification_failures_are_reported(monkeypatch: pytest.M
     def convert(model, names, images, precision):
         raise RuntimeError("Conversion failed")
 
-    monkeypatch.setattr("image_classifier_lab.ui.export_model", convert)
-    next(item for item in app.button if item.label == "Convert to Core ML").click().run()
+    monkeypatch.setattr("image_classifier_lab.lesson_ui.export_model", convert)
+    next(item for item in app.button if item.label == "Compare Core ML precision").click().run()
     assert any("Conversion failed" in item.value for item in app.error)
     assert not app.get("download_button")
     monkeypatch.setattr(
-        "image_classifier_lab.ui.export_model",
+        "image_classifier_lab.lesson_ui.export_model",
         lambda *args: Export(b"zip", 128, "float32", None, "Runtime failed"),
     )
-    next(item for item in app.button if item.label == "Convert to Core ML").click().run()
-    assert len(app.get("download_button")) == 1
+    next(item for item in app.button if item.label == "Compare Core ML precision").click().run()
+    assert not app.get("download_button")
     assert any(e.value == "Could not verify the Core ML model: Runtime failed" for e in app.error)
 
 
 def test_hardware_exercises_persist_independently(monkeypatch: pytest.MonkeyPatch) -> None:
     app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True)
     assert not app.sidebar.checkbox(key="inference-CPU_AND_NE").disabled
-    app.session_state[RUN_LOG_KEY] = (
-        make_run_record(
-            _artifact(nn.Identity()).result,
-            mode="From Scratch",
-            learning_rate=0.001,
-            batch_size=4,
-            epochs=1,
-            augment=True,
-            device_label="CPU",
-            seed=0,
-        ),
-    )
+    app.session_state[TRAINING_RUNS_KEY] = (_artifact(nn.Identity()),)
     app.run()
-    assert {"Batch", "Device", "Train s/epoch"} <= set(app.table[-1].value.columns)
+    assert any("Train s/epoch" in table.value.columns for table in app.table)
     for key in ("hardware-neural-engine", "hardware-all"):
         app.checkbox(key=f"done-{key}").check()
     app.run()
-    app.button(key="lesson-previous").click().run()
-    app.button(key="lesson-next").click().run()
+    app.button_group(key=LESSON_KEY).set_value("evaluation").run()
+    app.button_group(key=LESSON_KEY).set_value("hardware").run()
     assert app.checkbox(key="done-hardware-neural-engine").value
     assert app.checkbox(key="done-hardware-all").value
     assert not app.checkbox(key="done-hardware").value

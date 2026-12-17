@@ -5,9 +5,14 @@ from __future__ import annotations
 import html
 import inspect
 import urllib.error
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass
+from functools import partial
+from io import BytesIO
+from time import perf_counter
+from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
 import streamlit as st
@@ -15,37 +20,42 @@ import torch
 from matplotlib.figure import Figure
 from PIL import Image, ImageOps
 
-from image_classifier_lab.coreml import Export, Precision, export_model
+from image_classifier_lab.coreml import (
+    COMPUTE_UNITS,
+    WARMUP_RUNS,
+    Precision,
+    coreml_predictor,
+    export_model,
+)
 from image_classifier_lab.data import (
     MAX_CLASSES,
     MIN_CLASSES,
-    MIN_IMAGES_PER_CLASS,
     LabeledImages,
     SplitData,
-    fingerprint_groups,
+    image_fingerprint,
     image_to_model_input,
     open_uploaded_file,
     split_dataset,
 )
 from image_classifier_lab.errors import DatasetError, TrainingError, UserFacingError
 from image_classifier_lab.examples import (
-    EXAMPLE_IMAGES_PER_CLASS,
-    PUBLIC_IMAGES_PER_CLASS,
+    BUILTIN_CLASS_SIZES,
     make_cifar_dataset,
+    make_cifar_test_candidates,
     make_shape_dataset,
+    make_shape_test_candidates,
+    select_test_groups,
 )
 from image_classifier_lab.explanations import CONCEPTS
-from image_classifier_lab.hardware import detect_hardware, inference_configuration
-from image_classifier_lab.insights import summarize_training
+from image_classifier_lab.hardware import INFERENCE_LABELS, detect_hardware, inference_configuration
+from image_classifier_lab.hardware_download import render_hardware_download
 from image_classifier_lab.lesson_ui import (
+    LESSONS_ANCHOR,
     LabSnapshot,
-    append_run,
     render_curriculum,
-    render_run_log,
-    render_verification,
-    run_log,
+    scroll_to_heading,
 )
-from image_classifier_lab.measure import format_bytes, make_run_record, summarize_timing
+from image_classifier_lab.measure import RunRecord, make_run_record
 from image_classifier_lab.model import LearningMode
 from image_classifier_lab.plots import plot_confusion, plot_history, plot_probabilities
 from image_classifier_lab.training import (
@@ -60,18 +70,32 @@ from image_classifier_lab.training import (
     MAX_BATCH_SIZE,
     MAX_EPOCHS,
     MIN_BATCH_SIZE,
-    TRAINING_DEVICE_LABELS,
     TrainResult,
-    predict_probabilities,
+    predict_batch_probabilities,
     resolve_batching,
     train_classifier,
 )
 
+if TYPE_CHECKING:
+    from streamlit.runtime.uploaded_file_manager import UploadedFile
+
 THUMBNAIL_LIMIT = 10
 THUMBNAIL_PIXELS = 128
 THUMBNAIL_WIDTH = 60
+TEST_PREVIEW_WIDTH = 240
 CARD_COLUMNS = (2, 3)
 RESULT_TABS = ("Training curves", "Confusion matrix", "Per-class accuracy")
+TRAINING_RUNS_KEY = "training_runs"
+TESTING_RUNS_KEY = "testing_runs"
+TRAINING_ANCHOR = "training"
+TESTING_ANCHOR = "testing"
+_TRAINING_HISTORY_ANCHOR = "training-history"
+_TRAINING_HISTORY_JUMP = "_training_history_jump"
+_TRAINING_HISTORY_JUMPED = "_training_history_jumped"
+_RUN_LIMIT = 8
+_BUILTIN_POOL_SIZE = max(BUILTIN_CLASS_SIZES.values())
+_TEST_PROGRESS_INTERVAL = 8
+_TEST_CLASS_LABEL = "Class expected"
 UPLOAD_TYPES = ["png", "jpg", "jpeg", "webp", "bmp"]
 SOURCE_LABELS = {
     "shapes": "Built-in shapes",
@@ -87,7 +111,7 @@ _DOWNLOAD_MESSAGE = (
 
 @dataclass(frozen=True)
 class Settings:
-    """The controls that define one training run."""
+    """The sidebar settings for training and inference."""
 
     device_label: str
     device: str
@@ -101,11 +125,26 @@ class Settings:
     seed: int
     inference_backend: str | None
     precision: Precision
-    coreml_reason: str | None
 
     @property
     def val_fraction(self) -> float:
         return self.val_percent / 100
+
+
+@dataclass(frozen=True)
+class TrainingInputs:
+    source: str
+    class_size: str | None
+    images_before_split: int
+    validation_percent: int
+    shuffle: bool
+
+
+@dataclass(frozen=True)
+class ModelTraining:
+    record: RunRecord
+    inputs: TrainingInputs | None
+    hardware: str | None
 
 
 @dataclass
@@ -116,22 +155,78 @@ class Artifact:
     class_names: tuple[str, ...]
     result: TrainResult
     device: str
-    signature: tuple[object, ...]
-    summary: tuple[str, ...]
     mode: LearningMode
-    train_size: int
-    val_size: int
-    details: str
     val_images: tuple[Image.Image, ...]
+    run_id: int
+    record: RunRecord
+    image_fingerprints: frozenset[bytes]
+    inputs: TrainingInputs | None = None
 
 
-APP_TITLE = "Lessons in AI from an Image Classifier"
+@dataclass(frozen=True)
+class TestingImage:
+    filename: str
+    group: str
+    expected: str | None
+    content: Image.Image | UploadedFile
+
+    def open(self) -> Image.Image:
+        if isinstance(self.content, Image.Image):
+            return self.content
+        return open_uploaded_file(self.content.getvalue(), self.filename)
+
+
+@dataclass(frozen=True)
+class TestingPrediction:
+    filename: str
+    group: str
+    expected: str | None
+    preview: bytes
+    probabilities: tuple[float, ...]
+
+    @property
+    def winner(self) -> int:
+        return max(range(len(self.probabilities)), key=self.probabilities.__getitem__)
+
+
+@dataclass(frozen=True)
+class TestingRun:
+    run_id: int
+    training_run_id: int
+    source: str
+    class_names: tuple[str, ...]
+    predictions: tuple[TestingPrediction, ...]
+    elapsed_seconds: float
+    prediction_seconds: float
+    backend: str
+    precision: Precision
+    class_size: str | None
+    training_model: str | None = None
+    model_training: ModelTraining | None = None
+
+    def score(self) -> tuple[int, int]:
+        correct = labeled = 0
+        for prediction in self.predictions:
+            if prediction.expected is not None:
+                labeled += 1
+                correct += (
+                    prediction.expected.casefold() == self.class_names[prediction.winner].casefold()
+                )
+        return correct, labeled
+
+
+APP_TITLE = "Image Classifier Lab"
 WELCOME_TITLE = "Welcome to Image Classifier Lab"
 # A class card's header row: its Remove button sits in a column sized to fit the label.
 _CARD_HEADER = (
     '[class*="st-key-class_card_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-remove_"])'
 )
-# The classifier and history are drawn as cards: keyed containers get an ``st-key-`` class.
+_METRIC_ROW = (
+    ':is(.st-key-app-results, .st-key-testing-results) [data-testid="stHorizontalBlock"]'
+    ':has(> [data-testid="stColumn"] [data-testid="stMetric"])'
+    ":not(:has(.st-key-prediction-result))"
+)
+# Keyed containers get an ``st-key-`` class for styling the workspace cards.
 _STYLES = f"""
 <style>
 h1#welcome-to-image-classifier-lab {{
@@ -139,11 +234,11 @@ h1#welcome-to-image-classifier-lab {{
     font-style: italic;
     font-weight: 700;
 }}
-.st-key-lesson-next,
-.st-key-lesson-next .stButton {{
-    display: flex;
-    justify-content: flex-end;
-    width: 100%;
+#stSidebar nav[aria-label="Outline"] {{
+    border-bottom: 1px solid rgba(23, 32, 42, 0.12);
+}}
+#stSidebar nav[aria-label="Outline"] li + li {{
+    margin-top: 0.35rem;
 }}
 .st-key-hardware-backward,
 .st-key-hardware-forward,
@@ -166,6 +261,11 @@ h1#welcome-to-image-classifier-lab {{
     padding-top: 0.75rem;
     border-top: 1px solid rgba(23, 32, 42, 0.12);
 }}
+.st-key-local-download-footer {{
+    margin-top: 1.5rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid rgba(23, 32, 42, 0.12);
+}}
 .st-key-hardware-training-gpu,
 .st-key-hardware-inference-gpu-unavailable {{
     margin-top: -0.4rem;
@@ -182,87 +282,45 @@ h1#welcome-to-image-classifier-lab {{
 .st-key-sidebar-training-options [data-testid="stWidgetLabel"] > span:last-child {{
     margin-left: auto;
 }}
-.st-key-classifier-app,
-.st-key-run-history {{
+.st-key-training-card,
+.st-key-testing-card {{
     gap: 0;
     margin-top: 0.75rem;
     border: 1px solid rgba(23, 32, 42, 0.14);
     border-radius: 14px;
     box-shadow: 0 1px 2px rgba(23, 32, 42, 0.05), 0 22px 48px -22px rgba(23, 32, 42, 0.35);
 }}
+.st-key-training-card [data-testid="stHtml"] h4,
+.st-key-testing-card [data-testid="stHtml"] h4 {{
+    font-size: 1.125rem;
+    font-weight: 600;
+}}
+#{_TRAINING_HISTORY_ANCHOR} {{
+    scroll-margin-top: 4.5rem;
+}}
 .st-key-app-toolbar,
+.st-key-testing-toolbar,
 .st-key-app-data,
 .st-key-app-train,
 .st-key-app-results,
-.st-key-app-predict,
-.st-key-app-export,
-.st-key-history-records,
-.st-key-history-details {{
+.st-key-training-history,
+.st-key-testing-images,
+.st-key-testing-action,
+.st-key-testing-history,
+.st-key-testing-results {{
     padding: 1rem 1.25rem 1.15rem;
     border-top: 1px solid rgba(23, 32, 42, 0.09);
 }}
-.st-key-app-toolbar {{
+.st-key-app-toolbar,
+.st-key-testing-toolbar {{
     padding-top: 0.8rem;
     padding-bottom: 0.8rem;
     border-top: none;
     border-radius: 13px 13px 0 0;
     background: rgba(23, 32, 42, 0.03);
 }}
-.st-key-history-records {{
-    border-top: none;
-}}
-.st-key-run-history [data-testid="stTable"] {{
-    overflow-x: auto;
-}}
-.ic-history-empty {{
-    min-height: 12rem;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.55rem;
-    text-align: center;
-}}
-.ic-history-empty-icon {{
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 3.25rem;
-    height: 3.25rem;
-    border-radius: 1rem;
-    background: #eaf1f8;
-    color: #3a6b96;
-}}
-.ic-history-empty-icon svg {{
-    width: 1.65rem;
-    height: 1.65rem;
-}}
-.ic-history-empty-title {{
-    color: #253e53;
-    font-weight: 600;
-}}
-.ic-history-empty-description {{
-    max-width: 24rem;
-    color: #667787;
-    font-size: 0.875rem;
-    line-height: 1.5;
-}}
-.ic-head {{
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 1rem;
-}}
-.ic-label {{
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-    opacity: 0.62;
-}}
-.ic-meta {{
-    font-size: 0.8rem;
-    opacity: 0.62;
+:is(.st-key-app-toolbar, .st-key-testing-toolbar) [data-testid="stHtml"] h4 {{
+    margin: 0;
 }}
 .ic-empty {{
     display: flex;
@@ -274,7 +332,7 @@ h1#welcome-to-image-classifier-lab {{
     font-size: 0.8rem;
     opacity: 0.7;
 }}
-.st-key-source [role="radiogroup"] {{
+:is(.st-key-source, .st-key-testing-source) [role="radiogroup"] {{
     display: inline-flex;
     flex-wrap: wrap;
     gap: 2px;
@@ -282,76 +340,88 @@ h1#welcome-to-image-classifier-lab {{
     border-radius: 10px;
     background: rgba(23, 32, 42, 0.08);
 }}
-.st-key-source [role="radiogroup"] label {{
+:is(.st-key-source, .st-key-testing-source) [role="radiogroup"] label {{
     margin: 0;
     padding: 0.3rem 0.95rem;
     border-radius: 8px;
     cursor: pointer;
 }}
 /* The radio dot: the label's first div in older Streamlit, nested a level deeper in newer. */
-.st-key-source [role="radiogroup"] label > div:first-child,
-.st-key-source [role="radiogroup"] label > div > div:not([data-testid="stMarkdownContainer"]) {{
+:is(.st-key-source, .st-key-testing-source) [role="radiogroup"] label > div:first-child,
+:is(.st-key-source, .st-key-testing-source)
+[role="radiogroup"] label > div > div:not([data-testid="stMarkdownContainer"]) {{
     display: none;
 }}
-.st-key-source [role="radiogroup"] label:has(input:checked) {{
+:is(.st-key-source, .st-key-testing-source) [role="radiogroup"] label:has(input:checked) {{
     background: #ffffff;
     box-shadow: 0 1px 3px rgba(23, 32, 42, 0.16);
 }}
-.st-key-source [role="radiogroup"] label:has(input:checked) p {{
+:is(.st-key-source, .st-key-testing-source) [role="radiogroup"] label:has(input:checked) p {{
     color: #1f4e79;
     font-weight: 600;
 }}
-.st-key-source [role="radiogroup"] label:has(input:focus-visible) {{
+:is(.st-key-source, .st-key-testing-source) [role="radiogroup"] label:has(input:focus-visible) {{
     outline: 2px solid #1f4e79;
     outline-offset: 1px;
 }}
-.st-key-app-data img {{
+.st-key-app-data img,
+.st-key-testing-images img {{
     border-radius: 6px;
 }}
 [class*="st-key-class_card_"] [data-testid="stFileUploaderDropzoneInstructions"] {{
     display: none;
 }}
-[class*="st-key-remove_"] [data-testid="stButton"],
-.st-key-train_model [data-testid="stButton"] {{
+[class*="st-key-remove_"] [data-testid="stButton"] {{
     display: flex;
     justify-content: flex-end;
 }}
 /* Newer Streamlit shrinks a button's container to fit it, so push the container right too. */
-[class*="st-key-remove_"],
-.st-key-train_model {{
+[class*="st-key-remove_"] {{
     margin-left: auto;
 }}
-/* A proportional column squeezes the train button's label; give it a fixed width instead. */
 @media (min-width: 641px) {{
-    .st-key-app-train [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:first-child,
     {_CARD_HEADER} > [data-testid="stColumn"]:first-child {{
         flex: 1 1 0;
         min-width: 0;
-    }}
-    .st-key-app-train [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {{
-        flex: 0 0 9.5rem;
-        width: 9.5rem;
     }}
     {_CARD_HEADER} > [data-testid="stColumn"]:last-child {{
         flex: 0 0 auto;
         width: auto;
     }}
 }}
-.st-key-prediction-result strong {{
-    font-size: 1.5rem;
+.st-key-prediction-result [data-testid="stImage"] img {{
+    aspect-ratio: 1;
+    object-fit: contain;
 }}
-/* Metric tiles are narrow inside the frame: wrap labels instead of truncating them. */
-.st-key-app-results [data-testid="stMetricLabel"] {{
+/* Keep tiles equal in size across wrapped rows without clipping longer values. */
+{_METRIC_ROW} {{
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+    grid-auto-rows: 1fr;
+}}
+{_METRIC_ROW} > [data-testid="stColumn"] {{
+    min-width: 0;
+    width: auto;
+}}
+{_METRIC_ROW} [data-testid="stElementContainer"]:has(> [data-testid="stMetric"]),
+{_METRIC_ROW} [data-testid="stMetric"] {{
+    height: 100%;
+}}
+:is(.st-key-app-results, .st-key-testing-results) [data-testid="stMetricLabel"] {{
     min-height: 2.5em;
     align-items: flex-start;
 }}
-.st-key-app-results [data-testid="stMetricLabel"] * {{
+:is(.st-key-app-results, .st-key-testing-results)
+:is([data-testid="stMetricLabel"], [data-testid="stMetricValue"]) * {{
     overflow: visible;
+    overflow-wrap: anywhere;
     white-space: normal;
     text-overflow: clip;
+}}
+:is(.st-key-app-results, .st-key-testing-results) [data-testid="stMetricLabel"] * {{
     line-height: 1.25;
 }}
-.st-key-app-results [data-testid="stMetricValue"] {{
+:is(.st-key-app-results, .st-key-testing-results) [data-testid="stMetricValue"] {{
     font-size: 1.65rem;
     font-weight: 600;
 }}
@@ -386,34 +456,31 @@ def main() -> None:
 
 
 def _render_workspace(settings: Settings) -> LabSnapshot:
-    """The classifier, framed as a card, with the run history card below it."""
-    st.subheader("Classifier")
-    st.caption(
-        "Pick training images, then train ResNet-18 with the sidebar settings. "
-        "Results, a test image, and Core ML export appear after training."
-    )
-    with st.container(key="classifier-app"):
+    """Render both cards and pass the selected training run to the lessons."""
+    st.subheader("Training", anchor=TRAINING_ANCHOR)
+    runs: tuple[Artifact, ...] = st.session_state.get(TRAINING_RUNS_KEY, ())
+    with st.container(key="training-card"):
         with _section("app-toolbar"):
-            source = _source_picker()
+            _card_heading("training-images", "Images")
+            source = _source_picker("Image source", key="source")
         with _section("app-data"):
-            groups = _render_training_data(source)
+            groups, class_size = _render_training_data(source)
 
         class_count = len(groups) if groups is not None else _slot_count(source)
         split: SplitData | None = None
         problem: tuple[str, str] | None = None
         if groups is not None:
             split, problem = _try_split(groups, settings)
-        batch_note = _batch_note(split, settings) if split is not None else None
-        if isinstance(batch_note, str) and batch_note.startswith("error:"):
-            problem = ("error", batch_note.removeprefix("error:"))
-            split = None
-            batch_note = None
+        if split is not None:
+            try:
+                resolve_batching(len(split.train_images), settings.batch_size, batchnorm=True)
+            except TrainingError as exc:
+                problem = ("error", str(exc))
+                split = None
 
         with _section("app-train"):
-            status, action = st.columns((3, 1), vertical_alignment="center")
-            with status:
-                _render_train_status(groups, split, problem)
-            with action:
+            _render_train_status(groups, problem)
+            with st.container(horizontal=True, horizontal_alignment="right"):
                 clicked = st.button(
                     "Train model",
                     type="primary",
@@ -421,25 +488,25 @@ def _render_workspace(settings: Settings) -> LabSnapshot:
                     disabled=split is None,
                     key="train_model",
                 )
-            if clicked and split is not None and groups is not None:
-                artifact = _run_training(split, groups, settings, batch_note)
+            if clicked and split is not None:
+                run_id = runs[0].run_id + 1 if runs else 1
+                artifact = _run_training(split, settings, run_id, source, class_size)
                 if artifact is not None:
-                    st.session_state.artifact = artifact
-                    st.session_state.coreml_exports = {}
-                    st.session_state.coreml_benchmarks = {}
+                    runs = (artifact, *runs)[:_RUN_LIMIT]
+                    st.session_state[TRAINING_RUNS_KEY] = runs
+                    _prune_run_caches(runs)
 
-        stored = st.session_state.get("artifact")
-        trained = stored if isinstance(stored, Artifact) else None
-        signature = _signature(settings, groups)
-        if trained is not None:
-            with _section("app-results"):
-                _render_results(trained, signature)
-            with _section("app-predict"):
-                _render_prediction(trained)
-            with _section("app-export"):
-                _render_export(trained, settings.precision, settings.coreml_reason)
+        records = tuple(run.record for run in runs)
+        with _section(_TRAINING_HISTORY_ANCHOR):
+            trained = _render_training_history(runs)
+        with _section("app-results"):
+            _card_heading("training-results", "Results")
+            if trained is None:
+                st.caption("Training results appear here after the first successful run.")
+            else:
+                _render_results(trained)
 
-    _render_run_history(trained)
+    _render_testing(trained, settings, training_runs=runs)
     return LabSnapshot(
         class_count=class_count,
         source=str(source),
@@ -449,11 +516,116 @@ def _render_workspace(settings: Settings) -> LabSnapshot:
         seed=settings.seed,
         device_label=settings.device_label,
         device=settings.device,
-        signature=signature,
         trained=trained,
         inference_backend=settings.inference_backend,
         precision=settings.precision,
+        training_records=records,
     )
+
+
+HistoryValue = str | int | float | None
+
+
+def _history_row(key: str, rows: Sequence[dict[str, HistoryValue]], *, default_row: int = 0) -> int:
+    event = st.dataframe(
+        rows,
+        key=key,
+        width="stretch",
+        hide_index=True,
+        column_order=tuple(rows[0]),
+        column_config={
+            "Run": st.column_config.NumberColumn(width=60, pinned=True),
+            "Test accuracy": st.column_config.TextColumn(help="Accuracy on scored images only."),
+            "Model training run": st.column_config.NumberColumn(
+                help="Select a test row, then use its View training run action."
+            ),
+        },
+        on_select="rerun",
+        selection_mode="single-row-required",
+        selection_default={"selection": {"rows": [default_row]}},
+    )
+    return event.selection.rows[0]
+
+
+def _model_training(run: Artifact) -> ModelTraining:
+    return ModelTraining(run.record, getattr(run, "inputs", None), INFERENCE_LABELS.get(run.device))
+
+
+def _training_settings(
+    training: ModelTraining | None, *, legacy_mode: str | None = None
+) -> dict[str, HistoryValue]:
+    record = training.record if training else None
+    inputs = training.inputs if training else None
+    return {
+        "Learning mode": record.mode if record else legacy_mode,
+        "Learning rate": record.learning_rate if record else None,
+        "Batch size": record.batch_size if record else None,
+        "Epochs": record.epochs if record else None,
+        "Validation split (%)": inputs.validation_percent if inputs else None,
+        "Shuffle training images": ("On" if inputs.shuffle else "Off") if inputs else None,
+        "Augment training images": ("On" if record.augment else "Off") if record else None,
+        "Random seed": record.seed if record else None,
+    }
+
+
+def _training_dataset(inputs: TrainingInputs | None) -> dict[str, HistoryValue]:
+    return {
+        "Training image source": SOURCE_LABELS[inputs.source] if inputs else None,
+        "Training class size": inputs.class_size if inputs else None,
+        "Images before split": inputs.images_before_split if inputs else None,
+    }
+
+
+def _open_training_run(newest_run_id: int, target_run_id: int) -> None:
+    _, _, previous = st.session_state.get(_TRAINING_HISTORY_JUMP, (0, 0, 0))
+    st.session_state[_TRAINING_HISTORY_JUMP] = (newest_run_id, target_run_id, previous + 1)
+
+
+def _render_training_history(runs: Sequence[Artifact]) -> Artifact | None:
+    _card_heading(_TRAINING_HISTORY_ANCHOR, "History")
+    if not runs:
+        st.caption("No training runs yet. Train a model to add one.")
+        return None
+
+    newest, target, jump = st.session_state.get(_TRAINING_HISTORY_JUMP, (0, 0, 0))
+    run_ids = [run.run_id for run in runs]
+    key = f"training-history-table-{run_ids[0]}"
+    default_row = 0
+    has_target = newest == run_ids[0] and target in run_ids
+    if has_target:
+        # A fresh widget applies the jump without overriding subsequent row selections.
+        key += f"-jump-{jump}"
+        default_row = run_ids.index(target)
+    rows = []
+    for run in runs:
+        training = _model_training(run)
+        settings = _training_settings(training)
+        rows.append(
+            {
+                "Run": run.run_id,
+                "Validation accuracy": f"{run.record.final_val_accuracy:.1%}",
+                "Total training time": _total_training_time(run),
+                "Training hardware": training.hardware,
+                "Training precision": "float32",
+                "Learning mode": settings.pop("Learning mode"),
+                **_training_dataset(training.inputs),
+                **settings,
+            }
+        )
+    row = _history_row(key, rows, default_row=default_row)
+    if has_target and jump != st.session_state.get(_TRAINING_HISTORY_JUMPED):
+        st.session_state[_TRAINING_HISTORY_JUMPED] = jump
+        scroll_to_heading(_TRAINING_HISTORY_ANCHOR, jump)
+    return runs[row]
+
+
+def _prune_run_caches(runs: Sequence[Artifact]) -> None:
+    retained = {run.run_id for run in runs}
+    for cache in ("coreml_exports", "inference_timings", "testing_coreml_exports"):
+        entries = st.session_state.get(cache, {})
+        for key in tuple(entries):
+            if key[0] not in retained:
+                del entries[key]
 
 
 @contextmanager
@@ -464,48 +636,25 @@ def _section(key: str) -> Iterator[None]:
         yield
 
 
-def _section_head(label: str, meta: str = "") -> str:
-    return (
-        f'<div class="ic-head"><span class="ic-label">{html.escape(label)}</span>'
-        f'<span class="ic-meta">{html.escape(meta)}</span></div>'
-    )
+def _card_heading(anchor: str, label: str) -> None:
+    st.html(f'<h4 id="{html.escape(anchor)}">{html.escape(label)}</h4>')
 
 
-def _source_picker() -> str:
+def _source_picker(label: str, *, key: str) -> str:
     source = st.radio(
-        "Image source",
+        label,
         options=list(SOURCE_LABELS),
         format_func=SOURCE_LABELS.__getitem__,
         horizontal=True,
-        key="source",
+        key=key,
         index=2,
         label_visibility="collapsed",
     )
-    st.caption(_source_caption(str(source)))
     return str(source)
-
-
-def _source_caption(source: str) -> str:
-    if source == "shapes":
-        return (
-            f"Circles, squares, and triangles drawn by the app, {EXAMPLE_IMAGES_PER_CLASS} "
-            "per class. Simple on purpose, so a short run shows clear curves."
-        )
-    if source == "public":
-        return (
-            "Public CIFAR-10 images: airplane, automobile, and bird, "
-            f"{PUBLIC_IMAGES_PER_CLASS} labeled images per class. Downloaded once, then "
-            "cached on this machine."
-        )
-    return (
-        f"Your own images: {MIN_CLASSES} to {MAX_CLASSES} classes, each with a label and at "
-        f"least {MIN_IMAGES_PER_CLASS} images. PNG, JPEG, WebP, or BMP."
-    )
 
 
 def _render_train_status(
     groups: list[LabeledImages] | None,
-    split: SplitData | None,
     problem: tuple[str, str] | None,
 ) -> None:
     if problem is not None:
@@ -516,46 +665,6 @@ def _render_train_status(
             st.error(message)
     elif groups is None:
         st.caption("Fix the training data above to train.")
-    elif split is not None:
-        st.caption(
-            f"{_count(len(split.train_images), 'training image')} · "
-            f"{_count(len(split.val_images), 'validation image')} held out to score the run."
-        )
-
-
-def _render_run_history(trained: Artifact | None) -> None:
-    """An always-visible history card with run measurements."""
-    st.subheader("History")
-    st.caption(
-        "Your recent runs from this session, side by side, to compare how settings "
-        "change accuracy and speed."
-    )
-    with st.container(key="run-history"):
-        with _section("history-records"):
-            if run_log():
-                render_run_log()
-            else:
-                st.markdown(
-                    '<div class="ic-history-empty">'
-                    '<div class="ic-history-empty-icon" aria-hidden="true">'
-                    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-                    'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
-                    '<circle cx="12" cy="12" r="9"></circle>'
-                    '<path d="M12 7v5l3 2"></path></svg></div>'
-                    '<div class="ic-history-empty-title">No runs yet</div>'
-                    '<div class="ic-history-empty-description">'
-                    "Each model you train appears here with its settings, accuracy, "
-                    "and timing.</div></div>",
-                    unsafe_allow_html=True,
-                )
-        if trained is not None:
-            with _section("history-details"):
-                _render_run_notes(trained)
-                st.markdown("**Trying an image**")
-                st.caption(
-                    "Resize and normalize only, the same path as validation. No flip and no "
-                    "rotation. " + CONCEPTS["confidence"].summary
-                )
 
 
 def _ensure_state() -> None:
@@ -572,11 +681,15 @@ def _slot_count(source: str) -> int:
 
 def _sidebar() -> Settings:
     concepts = CONCEPTS
-    st.sidebar.header("Settings")
-    st.sidebar.caption(
-        "Training changes apply on your next run; inference hardware controls "
-        "Lesson 8 measurements."
+    st.sidebar.header("Outline")
+    sections = (
+        ("Lessons", LESSONS_ANCHOR),
+        ("Training", TRAINING_ANCHOR),
+        ("Testing", TESTING_ANCHOR),
     )
+    links = "".join(f'<li><a href="#{anchor}">{label}</a></li>' for label, anchor in sections)
+    st.sidebar.html(f'<nav aria-label="Outline"><ul>{links}</ul></nav>')
+    st.sidebar.header("Settings")
     hardware = detect_hardware()
     with st.sidebar.container(border=True, key="hardware-panel"):
         st.subheader("Hardware")
@@ -590,6 +703,7 @@ def _sidebar() -> Settings:
                 "Training",
                 options=tuple(devices),
                 format_func=devices.__getitem__,
+                help="Choose the CPU or GPU for the next training run.",
             )
             if not gpu.available:
                 with st.container(key="hardware-training-gpu"):
@@ -604,9 +718,10 @@ def _sidebar() -> Settings:
         coreml_reason = next(
             option.reason for option in hardware.inference if option.key == "CPU_ONLY"
         )
+        testing_help = "Choose which hardware runs Test images and the measurements in Lesson 8."
         with st.container(key="hardware-forward"):
             if coreml_reason is None:
-                st.markdown("**Inference**")
+                st.markdown("**Testing**", help=testing_help)
                 cpu_selected = st.checkbox("CPU", value=True, key="inference-cpu")
                 neural_available = hardware.apple_silicon and neural_engine.available
                 with st.container(key="hardware-inference-neural"):
@@ -630,10 +745,11 @@ def _sidebar() -> Settings:
                 )
             else:
                 inference_backend = st.radio(
-                    "Inference",
+                    "Testing",
                     options=tuple(devices),
                     format_func=devices.__getitem__,
                     key="inference-device",
+                    help=testing_help,
                 )
                 if not gpu.available:
                     with st.container(key="hardware-inference-gpu-unavailable"):
@@ -651,6 +767,8 @@ def _sidebar() -> Settings:
                 "Precision",
                 options=("float32", "float16"),
                 key="coreml_precision",
+                help="Choose Core ML precision for Testing and Lesson 8. float16 uses half "
+                "the weight storage of float32. PyTorch inference stays at float32.",
             )
 
     mode = st.sidebar.selectbox(
@@ -723,6 +841,8 @@ def _sidebar() -> Settings:
             help=concepts["seed"].summary,
         )
     )
+    with st.sidebar:
+        render_hardware_download()
     return Settings(
         device_label=devices[device],
         device=device,
@@ -736,7 +856,6 @@ def _sidebar() -> Settings:
         seed=seed,
         inference_backend=inference_backend,
         precision=precision,
-        coreml_reason=coreml_reason,
     )
 
 
@@ -752,55 +871,69 @@ def _mode_label(mode: LearningMode) -> str:
     return "From Scratch"
 
 
-def _render_training_data(source: str) -> list[LabeledImages] | None:
-    """One card per class, the same for every source. ``None`` until the cards are usable."""
-    head = st.empty()
+def _class_size(key: str) -> str:
+    saved_key = f"{key}-saved"
+    saved = st.session_state.get(saved_key, "Small")
+    size = st.selectbox(
+        "Class Size",
+        tuple(BUILTIN_CLASS_SIZES),
+        index=tuple(BUILTIN_CLASS_SIZES).index(saved),
+        key=key,
+        format_func=lambda label: f"{label} (3 × {BUILTIN_CLASS_SIZES[label]} images)",
+        **_PLAIN_DROPDOWN,
+    )
+    assert size is not None
+    st.session_state[saved_key] = size
+    return size
+
+
+def _render_training_data(source: str) -> tuple[list[LabeledImages] | None, str | None]:
+    """Render the class cards and return usable groups and the built-in size, if any."""
     if source == "upload":
         groups, complete = _upload_groups()
-    else:
-        loaded = _builtin_groups(source)
-        groups, complete = loaded or [], loaded is not None
-    total = sum(len(group.images) for group in groups)
-    head.markdown(
-        _section_head(
-            "Training data",
-            f"{_count(len(groups), 'class', 'classes')} · {_count(total, 'image')}",
-        ),
-        unsafe_allow_html=True,
-    )
-    return groups if complete else None
+        return (groups if complete else None), None
+    size = _class_size("training-class-size")
+    return _builtin_groups(source, BUILTIN_CLASS_SIZES[size]), size
 
 
-def _builtin_groups(source: str) -> list[LabeledImages] | None:
+def _builtin_groups(source: str, images_per_class: int) -> list[LabeledImages] | None:
     try:
-        groups = make_shape_dataset() if source == "shapes" else _public_image_groups()
+        pool = _cached_shape_image_groups() if source == "shapes" else _public_image_groups()
+        groups = [LabeledImages(group.label, group.images[:images_per_class]) for group in pool]
     except (DatasetError, RuntimeError, urllib.error.URLError, TimeoutError, OSError) as exc:
         st.error(str(exc))
         return None
     for position, group in enumerate(groups, start=1):
         with st.container(border=True, key=f"class_card_{source}_{position}"):
-            _card_header(position)
+            _card_header(f"Class {position}")
             label_column, images_column = st.columns(CARD_COLUMNS, gap="medium")
             label_column.text_input(
-                "Label",
+                "Label assigned",
                 value=group.label,
                 key=f"builtin_label_{source}_{position}",
                 disabled=True,
             )
             with images_column:
-                _render_thumbnails(group.images)
+                _render_builtin_thumbnails(group.images)
     return groups
 
 
+@st.cache_resource
+def _cached_shape_image_groups(*, testing: bool = False) -> list[LabeledImages]:
+    if testing:
+        return make_shape_test_candidates(_BUILTIN_POOL_SIZE)
+    return make_shape_dataset(_BUILTIN_POOL_SIZE)
+
+
 @st.cache_resource(show_spinner="Downloading the public CIFAR-10 dataset...")
-def _cached_public_image_groups() -> list[LabeledImages]:
-    return make_cifar_dataset()
+def _cached_public_image_groups(*, testing: bool = False) -> list[LabeledImages]:
+    return make_cifar_test_candidates() if testing else make_cifar_dataset(_BUILTIN_POOL_SIZE)
 
 
-def _public_image_groups() -> list[LabeledImages]:
+def _public_image_groups(*, testing: bool = False) -> list[LabeledImages]:
     try:
-        return _cached_public_image_groups()
-    except Exception as exc:
+        return _cached_public_image_groups(testing=testing)
+    except (RuntimeError, urllib.error.URLError, OSError) as exc:
         raise RuntimeError(
             "Could not download the public CIFAR-10 dataset. Check your network connection "
             "and try Built-in images again."
@@ -814,10 +947,16 @@ def _upload_groups() -> tuple[list[LabeledImages], bool]:
     removable = len(st.session_state.class_ids) > MIN_CLASSES
     for position, class_id in enumerate(list(st.session_state.class_ids), start=1):
         with st.container(border=True, key=f"class_card_upload_{class_id}"):
-            _card_header(position, int(class_id) if removable else None)
+            _card_header(
+                f"Class {position}",
+                remove_key=f"remove_{class_id}",
+                on_remove=partial(_remove_class, class_id) if removable else None,
+            )
             label_column, images_column = st.columns(CARD_COLUMNS, gap="medium")
             with label_column:
-                label = st.text_input("Label", key=f"label_{class_id}", placeholder="e.g. daisy")
+                label = st.text_input(
+                    "Label assigned", key=f"label_{class_id}", placeholder="e.g. daisy"
+                )
                 files = st.file_uploader(
                     "Images",
                     key=f"files_{class_id}",
@@ -847,23 +986,28 @@ def _upload_groups() -> tuple[list[LabeledImages], bool]:
     return groups, complete
 
 
-def _card_header(position: int, removable_id: int | None = None) -> None:
-    """The class number, and a Remove button for ``removable_id`` when one is given."""
+def _card_header(
+    heading: str, *, remove_key: str | None = None, on_remove: Callable[[], None] | None = None
+) -> None:
     title, action = st.columns((5, 1), vertical_alignment="center")
-    title.markdown(f"**Class {position}**")
-    if removable_id is not None:
+    title.markdown(f"**{heading}**")
+    if on_remove is not None:
         with action:
             st.button(
                 "Remove",
-                key=f"remove_{removable_id}",
+                key=remove_key,
                 type="tertiary",
                 icon=":material/close:",
-                on_click=_remove_class,
-                args=(removable_id,),
+                on_click=on_remove,
             )
 
 
-def _render_thumbnails(images: Sequence[Image.Image]) -> None:
+def _render_builtin_thumbnails(images: Sequence[Image.Image]) -> None:
+    # Each size shares the smaller collection's prefix, so preview the end instead.
+    _render_thumbnails(images[-THUMBNAIL_LIMIT:], total=len(images))
+
+
+def _render_thumbnails(images: Sequence[Image.Image], *, total: int | None = None) -> None:
     if not images:
         st.markdown(
             '<div class="ic-empty">Images you add appear here</div>',
@@ -872,8 +1016,9 @@ def _render_thumbnails(images: Sequence[Image.Image]) -> None:
         return
     shown = images[:THUMBNAIL_LIMIT]
     st.image([_thumbnail(image) for image in shown], width=THUMBNAIL_WIDTH)
-    caption = _count(len(images), "image")
-    if len(images) > len(shown):
+    count = len(images) if total is None else total
+    caption = _count(count, "image")
+    if count > len(shown):
         caption += f" · showing {len(shown)}"
     st.caption(caption)
 
@@ -923,19 +1068,8 @@ def _try_split(
         return None, ("error", str(exc))
 
 
-def _batch_note(split: SplitData, settings: Settings) -> str | None:
-    try:
-        plan = resolve_batching(len(split.train_images), settings.batch_size, batchnorm=True)
-    except TrainingError as exc:
-        return f"error:{exc}"
-    return plan.note
-
-
 def _run_training(
-    split: SplitData,
-    groups: list[LabeledImages],
-    settings: Settings,
-    batch_note: str | None,
+    split: SplitData, settings: Settings, run_id: int, source: str, class_size: str | None
 ) -> Artifact | None:
     progress = st.progress(0.0, text=_prepare_text(settings))
 
@@ -975,8 +1109,18 @@ def _run_training(
         raise
 
     progress.progress(1.0, text="Training finished.")
-    append_run(
-        make_run_record(
+    return Artifact(
+        model=model,
+        class_names=split.class_names,
+        result=result,
+        device=settings.device,
+        mode=settings.mode,
+        val_images=split.val_images,
+        run_id=run_id,
+        image_fingerprints=frozenset(
+            image_fingerprint(image) for image in (*split.train_images, *split.val_images)
+        ),
+        record=make_run_record(
             result,
             mode=settings.mode.title,
             learning_rate=settings.learning_rate,
@@ -985,28 +1129,14 @@ def _run_training(
             augment=settings.augment,
             device_label=settings.device_label,
             seed=settings.seed,
-        )
-    )
-    summary = summarize_training(
-        result.history,
-        mode=settings.mode,
-        trainable=result.trainable_parameters,
-        total=result.total_parameters,
-        train_size=len(split.train_images),
-        val_size=len(split.val_images),
-    )
-    return Artifact(
-        model=model,
-        class_names=split.class_names,
-        result=result,
-        device=settings.device,
-        signature=_signature(settings, groups) or (),
-        summary=summary,
-        mode=settings.mode,
-        train_size=len(split.train_images),
-        val_size=len(split.val_images),
-        details=_details(settings, batch_note),
-        val_images=split.val_images,
+        ),
+        inputs=TrainingInputs(
+            source=source,
+            class_size=class_size,
+            images_before_split=len(split.train_images) + len(split.val_images),
+            validation_percent=settings.val_percent,
+            shuffle=settings.shuffle,
+        ),
     )
 
 
@@ -1027,51 +1157,8 @@ def _is_download_error(exc: BaseException) -> bool:
     return any(token in message for token in tokens)
 
 
-def _details(settings: Settings, batch_note: str | None) -> str:
-    augment = "augmentation on" if settings.augment else "augmentation off"
-    shuffle = "shuffle on" if settings.shuffle else "shuffle off"
-    text = (
-        f"{settings.mode.title} · {settings.device_label} · Adam learning rate "
-        f"{settings.learning_rate:.4g} · batch {settings.batch_size} · "
-        f"{settings.epochs} epochs · seed {settings.seed} · {augment} · {shuffle} · "
-        f"{settings.val_percent}% holdout requested"
-    )
-    if batch_note:
-        return f"{text}. {batch_note}"
-    return text
-
-
-def _signature(
-    settings: Settings,
-    groups: list[LabeledImages] | None,
-) -> tuple[object, ...] | None:
-    if groups is None:
-        return None
-    return (
-        settings.mode.value,
-        settings.device,
-        round(float(settings.learning_rate), 6),
-        int(settings.batch_size),
-        int(settings.epochs),
-        int(settings.val_percent),
-        bool(settings.shuffle),
-        bool(settings.augment),
-        int(settings.seed),
-        fingerprint_groups(groups),
-    )
-
-
-def _render_results(artifact: Artifact, signature: tuple[object, ...] | None) -> None:
+def _render_results(artifact: Artifact) -> None:
     history = artifact.result.history
-    st.markdown(
-        _section_head("Results", f"{artifact.mode.title} · {_count(len(history), 'epoch')}"),
-        unsafe_allow_html=True,
-    )
-    if signature != artifact.signature:
-        st.warning(
-            "Showing the previous run. The images or settings have changed, so train again "
-            "before reading this as the current setup."
-        )
     _render_metrics(artifact)
     curves, confusion, per_class = st.tabs(RESULT_TABS)
     with curves:
@@ -1085,67 +1172,19 @@ def _render_results(artifact: Artifact, signature: tuple[object, ...] | None) ->
 
 
 def _render_metrics(artifact: Artifact) -> None:
-    history = artifact.result.history
-    last = history[-1]
-    seconds = sum(epoch.train_seconds + epoch.val_seconds for epoch in history)
+    last = artifact.result.history[-1]
     tiles = (
-        ("Validation accuracy", f"{last.val_accuracy:.0%}"),
+        ("Validation accuracy", f"{last.val_accuracy:.1%}"),
         ("Validation loss", f"{last.val_loss:.3f}"),
-        ("Training accuracy", f"{last.train_accuracy:.0%}"),
-        ("Training time", f"{seconds:.1f} s" if seconds > 0 else "—"),
+        ("Training accuracy", f"{last.train_accuracy:.1%}"),
+        ("Total training time", _total_training_time(artifact)),
     )
+    _render_metric_tiles(tiles)
+
+
+def _render_metric_tiles(tiles: Sequence[tuple[str, str]]) -> None:
     for column, (label, value) in zip(st.columns(len(tiles)), tiles, strict=True):
         column.metric(label, value, border=True)
-
-
-def _render_run_notes(artifact: Artifact) -> None:
-    """How to read the Results section. Shown under the hood, not in the frame."""
-    st.markdown("**How the run went**")
-    st.caption(artifact.details)
-    timing_line = _timing_line(artifact)
-    if timing_line:
-        st.caption(timing_line)
-    for paragraph in artifact.summary:
-        st.write(paragraph)
-    if artifact.mode is LearningMode.NOVEL:
-        st.caption(
-            "From Scratch mode refreshes BatchNorm statistics from the training images before "
-            "scoring the holdout, so validation matches the normalization a new photo will "
-            "see. Training accuracy is still measured batch by batch."
-        )
-    else:
-        st.caption(
-            "Pretrained mode keeps the backbone, including its BatchNorm statistics, fixed. "
-            "Only the final layer changes."
-        )
-    st.caption(
-        "Loss is the mean cross-entropy per image. Accuracy is the fraction labeled correctly. "
-        "The Results chart puts training and validation on shared axes, so a gap is easy to see."
-    )
-    st.caption(
-        "In the confusion matrix, rows are the true class and columns are the predicted class. "
-        "Per-class accuracy counts how many held-out images of each class the model labeled "
-        "correctly."
-    )
-
-
-def _timing_line(artifact: Artifact) -> str:
-    """Wall-clock line for the run. Empty when the timer did not move."""
-    timing = summarize_timing(artifact.result.history)
-    if timing.images_per_second is None:
-        return ""
-    name = TRAINING_DEVICE_LABELS.get(artifact.device, artifact.device)
-    text = (
-        f"Measured on {name}: the training pass averaged {timing.mean_train_seconds:.2f} s "
-        f"per epoch, {timing.images_per_second:.1f} images/s. That includes loading the "
-        "images and the optimizer step, and it leaves out the validation pass."
-    )
-    if timing.peak_memory_bytes:
-        text += (
-            " Peak CUDA memory on the training side of an epoch: "
-            f"{format_bytes(timing.peak_memory_bytes)}."
-        )
-    return text
 
 
 def _render_class_table(artifact: Artifact) -> None:
@@ -1170,77 +1209,414 @@ def _render_class_table(artifact: Artifact) -> None:
     )
 
 
-def _render_export(artifact: Artifact, precision: Precision, reason: str | None) -> None:
-    st.markdown(_section_head("Export", f"Core ML · {precision}"), unsafe_allow_html=True)
-    key = (artifact.signature, precision)
-    exports = st.session_state.setdefault("coreml_exports", {})
-    convert_column, download_column = st.columns((1, 1.25), vertical_alignment="center")
-    with convert_column:
-        clicked = st.button(
-            "Convert to Core ML",
-            icon=":material/sync:",
-            help="Precision is set under Hardware in the sidebar.",
-        )
-    if clicked and key not in exports:
-        try:
-            with st.spinner("Converting the model to Core ML..."):
-                exports[key] = export_model(
-                    artifact.model, artifact.class_names, artifact.val_images, precision
+def _render_testing(
+    trained: Artifact | None, settings: Settings, *, training_runs: Sequence[Artifact]
+) -> None:
+    st.subheader("Testing", anchor=TESTING_ANCHOR)
+    backend = settings.inference_backend
+    precision = settings.precision if backend in COMPUTE_UNITS else "float32"
+    runs: tuple[TestingRun, ...] = st.session_state.get(TESTING_RUNS_KEY, ())
+    with st.container(key="testing-card"):
+        with _section("testing-toolbar"):
+            _card_heading("testing-images", "Images")
+            source = _source_picker("Testing image source", key="testing-source")
+        with _section("testing-images"):
+            size = None
+            if source == "upload":
+                images, complete = _render_testing_uploads(enabled=trained is not None)
+            else:
+                size = _class_size("testing-class-size")
+                images, complete = _render_testing_examples(
+                    source, trained, BUILTIN_CLASS_SIZES[size]
                 )
-        except Exception as exc:
-            st.error(f"Could not convert the model to Core ML: {exc}")
-    exported = exports.get(key)
-    if isinstance(exported, Export):
-        with download_column:
-            st.download_button(
-                "Download Core ML package",
-                exported.zip_bytes,
-                file_name="image-classifier-lab.mlpackage.zip",
-                mime="application/zip",
-                icon=":material/download:",
-            )
-        st.write(f"Package size ({precision}): {format_bytes(exported.size_bytes)}")
-        render_verification(exported)
-    if reason:
-        st.info(f"{reason} You can still convert and download the package.")
+        with _section("testing-action"):
+            if trained is None:
+                st.info("Train a model before testing images.")
+            if backend is None:
+                st.info("Select Testing hardware in Settings to test images.")
+            with st.container(horizontal=True, horizontal_alignment="right"):
+                clicked = st.button(
+                    "Test images",
+                    key="test_image",
+                    type="primary",
+                    icon=":material/play_arrow:",
+                    disabled=not images or not complete or trained is None or backend is None,
+                )
+            if clicked and trained is not None and backend is not None and complete and images:
+                run_id = runs[0].run_id + 1 if runs else 1
+                run = _test_images(run_id, trained, source, images, backend, precision, size)
+                if run is not None:
+                    runs = (run, *runs)[:_RUN_LIMIT]
+                    st.session_state[TESTING_RUNS_KEY] = runs
+        with _section("testing-history"):
+            selected = _render_testing_history(runs, training_runs)
+        with _section("testing-results"):
+            _card_heading("testing-results", "Results")
+            if selected is None:
+                st.caption("Predictions appear here after the first successful test.")
+            else:
+                _render_prediction(selected)
 
 
-def _render_prediction(artifact: Artifact) -> None:
-    st.markdown(_section_head("Try an image"), unsafe_allow_html=True)
-    upload = st.file_uploader(
-        "Image to classify",
-        type=UPLOAD_TYPES,
-        key="prediction_file",
-        label_visibility="collapsed",
-    )
-    if upload is None:
-        return
-    try:
-        image = open_uploaded_file(upload.getvalue(), upload.name)
-    except DatasetError as exc:
-        st.error(str(exc))
-        return
-    try:
-        probabilities = predict_probabilities(
-            artifact.model,
-            image_to_model_input(image),
-            artifact.device,
+def _render_testing_history(
+    runs: Sequence[TestingRun], training_runs: Sequence[Artifact]
+) -> TestingRun | None:
+    _card_heading("testing-history", "History")
+    if not runs:
+        st.caption("No testing runs yet. Use Test images to add one.")
+        return None
+
+    models = {run.run_id: run for run in training_runs}
+    rows = []
+    for run in runs:
+        training = getattr(run, "model_training", None)
+        if training is None and (model := models.get(run.training_run_id)) is not None:
+            training = _model_training(model)
+        correct, scored = run.score()
+        backend = getattr(run, "backend", None)
+        rows.append(
+            {
+                "Run": run.run_id,
+                "Test accuracy": _labeled_accuracy(correct, scored),
+                "Total testing time": _total_testing_time(run),
+                "Testing hardware": (
+                    "CPU + GPU + Neural Engine"
+                    if backend == "ALL"
+                    else INFERENCE_LABELS.get(backend)
+                    if backend is not None
+                    else None
+                ),
+                "Testing precision": getattr(run, "precision", None),
+                "Model training run": run.training_run_id,
+                "Time per image": _testing_time_per_image(run),
+                "Testing image source": SOURCE_LABELS[run.source],
+                "Testing class size": getattr(run, "class_size", None),
+                "Images tested": len(run.predictions),
+                "Images scored": scored,
+                **_training_settings(training, legacy_mode=getattr(run, "training_model", None)),
+                "Training hardware": training.hardware if training else None,
+                "Training precision": "float32",
+                **_training_dataset(training.inputs if training else None),
+            }
         )
-    except RuntimeError as exc:
-        st.error(f"Could not run the model on {artifact.device}. Train again. ({exc})")
+    row = _history_row(f"testing-history-table-{runs[0].run_id}", rows)
+    selected = runs[row]
+    target = selected.training_run_id
+    if target in models:
+        st.button(
+            f"View training run {target}",
+            key="view-model-training-run",
+            type="tertiary",
+            icon=":material/arrow_upward:",
+            on_click=_open_training_run,
+            args=(training_runs[0].run_id, target),
+        )
+    else:
+        st.caption(f"Training run {target} is no longer in Training History.")
+    return selected
+
+
+def _render_testing_examples(
+    source: str, trained: Artifact | None, images_per_class: int
+) -> tuple[list[TestingImage], bool]:
+    try:
+        candidates = (
+            _cached_shape_image_groups(testing=True)
+            if source == "shapes"
+            else _public_image_groups(testing=True)
+        )
+    except (DatasetError, RuntimeError) as exc:
+        st.error(str(exc))
+        return [], False
+    groups = select_test_groups(
+        candidates,
+        trained.image_fingerprints if trained is not None else frozenset(),
+        images_per_class=images_per_class,
+    )
+    images: list[TestingImage] = []
+    for group_index, group in enumerate(groups, start=1):
+        with st.container(border=True, key=f"class_card_test_{source}_{group_index}"):
+            _card_header(f"Set {group_index}")
+            fields, previews = st.columns(CARD_COLUMNS, gap="medium")
+            fields.text_input(
+                _TEST_CLASS_LABEL,
+                value=group.label,
+                key=f"test-label-{source}-{group_index}",
+                disabled=True,
+            )
+            with previews:
+                _render_builtin_thumbnails(group.images)
+                if len(group.images) < images_per_class:
+                    st.caption(
+                        f"{len(group.images)} of {images_per_class} unseen examples available "
+                        "after excluding copies from training and validation."
+                    )
+        images.extend(
+            TestingImage(f"{group.label} {index}", group.label, group.label, image)
+            for index, image in enumerate(group.images, start=1)
+        )
+    complete = all(len(group.images) == images_per_class for group in groups)
+    if not complete:
+        st.warning(
+            "There aren't enough unseen images for this Class Size. "
+            "Choose a smaller size or another image source."
+        )
+    return images, complete
+
+
+def _add_test_set() -> None:
+    set_id = st.session_state.next_test_set_id
+    st.session_state.test_set_ids = [*st.session_state.test_set_ids, set_id]
+    st.session_state.next_test_set_id = set_id + 1
+
+
+def _remove_test_set(set_id: int) -> None:
+    st.session_state.test_set_ids = [
+        item for item in st.session_state.test_set_ids if item != set_id
+    ]
+
+
+def _render_testing_uploads(*, enabled: bool) -> tuple[list[TestingImage], bool]:
+    if "test_set_ids" not in st.session_state:
+        st.session_state.test_set_ids = [1]
+        st.session_state.next_test_set_id = 2
+    st.caption("Leave a label blank for predictions without scoring.")
+    images: list[TestingImage] = []
+    complete = True
+    for position, set_id in enumerate(st.session_state.test_set_ids, start=1):
+        group = f"Set {position}"
+        with st.container(border=True, key=f"class_card_test_upload_{set_id}"):
+            _card_header(
+                group,
+                remove_key=f"remove_test_{set_id}",
+                on_remove=partial(_remove_test_set, set_id),
+            )
+            fields, previews = st.columns(CARD_COLUMNS, gap="medium")
+            with fields:
+                expected = st.text_input(
+                    _TEST_CLASS_LABEL, key=f"test-label-{set_id}", disabled=not enabled
+                ).strip()
+                uploads = st.file_uploader(
+                    f"Images for {group}",
+                    type=UPLOAD_TYPES,
+                    accept_multiple_files=True,
+                    key=f"test-files-{set_id}",
+                    disabled=not enabled,
+                )
+            items = [
+                TestingImage(upload.name, group, expected or None, upload) for upload in uploads
+            ]
+            with previews:
+                thumbnails: list[Image.Image] = []
+                for item in items[:THUMBNAIL_LIMIT]:
+                    try:
+                        thumbnails.append(_thumbnail(item.open()))
+                    except DatasetError as exc:
+                        st.error(str(exc))
+                        complete = False
+                _render_thumbnails(thumbnails, total=len(items))
+            images.extend(items)
+    st.button("Add set", key="add-test-set", icon=":material/add:", on_click=_add_test_set)
+    return images, complete
+
+
+@contextmanager
+def _testing_predictor(
+    artifact: Artifact, backend: str, precision: Precision
+) -> Iterator[Callable[[Image.Image], Sequence[float]]]:
+    if backend in COMPUTE_UNITS:
+        key = (artifact.run_id, precision)
+        exported = st.session_state.get("coreml_exports", {}).get(key)
+        if exported is None:
+            cache = st.session_state.setdefault("testing_coreml_exports", {})
+            exported = cache.get(key)
+            if exported is None:
+                exported = export_model(
+                    artifact.model, artifact.class_names, (), precision, verify=False
+                )
+                cache.clear()
+                cache[key] = exported
+        with coreml_predictor(exported, artifact.class_names, backend) as predict:
+            yield predict
         return
-    if len(probabilities) != len(artifact.class_names):
-        st.error("The saved model does not match these classes. Train again.")
-        return
-    winner = max(range(len(probabilities)), key=probabilities.__getitem__)
-    percent = probabilities[winner] * 100
-    left, right = st.columns((1, 1.3), gap="large", vertical_alignment="center")
+
+    model = artifact.model if artifact.device == backend else deepcopy(artifact.model).to(backend)
+
+    def predict(image: Image.Image) -> Sequence[float]:
+        (scores,) = predict_batch_probabilities(model, image_to_model_input(image), backend)
+        return scores
+
+    yield predict
+
+
+def _testing_preview(image: Image.Image) -> bytes:
+    if max(image.size) > TEST_PREVIEW_WIDTH:
+        image = ImageOps.contain(image, (TEST_PREVIEW_WIDTH, TEST_PREVIEW_WIDTH))
+    with BytesIO() as data:
+        image.save(data, format="PNG")
+        return data.getvalue()
+
+
+def _test_images(
+    run_id: int,
+    artifact: Artifact,
+    source: str,
+    inputs: Sequence[TestingImage],
+    backend: str,
+    precision: Precision,
+    class_size: str | None,
+) -> TestingRun | None:
+    started = perf_counter()
+    progress = st.progress(0.0, text="Preparing the model and warming up...")
+    predictions: list[TestingPrediction] = []
+    prediction_seconds = 0.0
+    try:
+        with _testing_predictor(artifact, backend, precision) as predict:
+            sample = inputs[0].open()
+            for _ in range(WARMUP_RUNS):
+                predict(sample)
+
+            for tested, item in enumerate(inputs, start=1):
+                prediction_started = perf_counter()
+                image = item.open()
+                probabilities = tuple(predict(image))
+                prediction_seconds += perf_counter() - prediction_started
+                if len(probabilities) != len(artifact.class_names):
+                    raise TrainingError(
+                        "The saved model does not match these classes. Train again."
+                    )
+                predictions.append(
+                    TestingPrediction(
+                        item.filename,
+                        item.group,
+                        item.expected,
+                        _testing_preview(image),
+                        probabilities,
+                    )
+                )
+                if tested % _TEST_PROGRESS_INTERVAL == 0 or tested == len(inputs):
+                    progress.progress(
+                        tested / len(inputs), text=f"Tested {tested} of {len(inputs)} images."
+                    )
+        elapsed_seconds = perf_counter() - started
+    except UserFacingError as exc:
+        st.error(str(exc))
+        return None
+    except (RuntimeError, ValueError, OSError) as exc:
+        st.error(f"Could not test images on {INFERENCE_LABELS[backend]}. ({exc})")
+        return None
+    finally:
+        progress.empty()
+    return TestingRun(
+        run_id,
+        artifact.run_id,
+        source,
+        artifact.class_names,
+        tuple(predictions),
+        elapsed_seconds,
+        prediction_seconds,
+        backend,
+        precision,
+        class_size,
+        model_training=_model_training(artifact),
+    )
+
+
+def _format_total_time(seconds: float | None) -> str:
+    return f"{seconds:.2f} s" if seconds is not None else "—"
+
+
+def _total_training_time(run: Artifact) -> str:
+    seconds = sum(epoch.train_seconds + epoch.val_seconds for epoch in run.result.history)
+    return _format_total_time(seconds if seconds > 0 else None)
+
+
+def _total_testing_time(run: TestingRun) -> str:
+    return _format_total_time(getattr(run, "elapsed_seconds", None))
+
+
+def _testing_time_per_image(run: TestingRun) -> str:
+    seconds = getattr(run, "prediction_seconds", None)
+    return f"{1000 * seconds / len(run.predictions):.2f} ms" if seconds is not None else "—"
+
+
+def _labeled_accuracy(correct: int, labeled: int) -> str:
+    return f"{correct / labeled:.1%}" if labeled else "—"
+
+
+def _render_prediction(run: TestingRun) -> None:
+    count = len(run.predictions)
+    correct, labeled = run.score()
+    confidence = sum(item.probabilities[item.winner] for item in run.predictions) / count
+    _render_metric_tiles(
+        (
+            ("Test accuracy", _labeled_accuracy(correct, labeled)),
+            ("Average confidence", f"{confidence:.1%}"),
+            ("Time per image", _testing_time_per_image(run)),
+            ("Total testing time", _total_testing_time(run)),
+        )
+    )
+    if not labeled:
+        st.caption("No expected classes provided; showing predictions without accuracy.")
+    index = 0
+    if count > 1:
+        by_class: dict[str, list[int]] = {}
+        for i, item in enumerate(run.predictions):
+            by_class.setdefault((item.expected or "").casefold(), []).append(i)
+
+        def class_label(key: str) -> str:
+            if not key:
+                return "Unlabeled"
+            indices = by_class[key]
+            return f"{run.predictions[indices[0]].expected} ({len(indices)})"
+
+        selected_class = st.selectbox(
+            "Class",
+            list(by_class),
+            format_func=class_label,
+            key=f"testing-result-class-{run.run_id}",
+            disabled=len(by_class) == 1,
+        )
+        assert selected_class is not None
+        indices = by_class[selected_class]
+        image_number = 1
+        if len(indices) > 1:
+            image_number = st.slider(
+                "Image result",
+                min_value=1,
+                max_value=len(indices),
+                key=f"testing-result-slider-{run.run_id}-{indices[0]}",
+                label_visibility="collapsed",
+            )
+        index = indices[image_number - 1]
+    prediction = run.predictions[index]
+    left, right = st.columns(2)
     with left, st.container(key="prediction-result"):
-        st.image(image, width=240)
-        st.markdown(f"**{artifact.class_names[winner]}**")
-        st.markdown(f"{percent:.1f}% confidence")
-    with right:
-        _show_figure(plot_probabilities(artifact.class_names, probabilities))
+        st.image(prediction.preview, width="stretch", caption=prediction.filename)
+        if prediction.expected is not None:
+            st.text_input(
+                _TEST_CLASS_LABEL,
+                value=prediction.expected,
+                key=f"testing-result-expected-{run.run_id}-{index}",
+                disabled=True,
+            )
+        st.text_input(
+            "Class predicted",
+            value=run.class_names[prediction.winner],
+            key=f"testing-result-predicted-{run.run_id}-{index}",
+            disabled=True,
+        )
+    with right, BytesIO() as data:
+        figure = plot_probabilities(run.class_names, prediction.probabilities)
+        figure.savefig(data, format="png")
+        plt.close(figure)
+        st.image(data.getvalue(), width="stretch", caption="Softmax share (%)")
+        st.metric(
+            "Confidence",
+            f"{prediction.probabilities[prediction.winner]:.1%}",
+            border=True,
+            height="stretch",
+        )
 
 
 def _show_figure(figure: Figure) -> None:

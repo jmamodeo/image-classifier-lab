@@ -24,6 +24,7 @@ from image_classifier_lab.coreml import (
     convert_model,
     coreml_prediction_available,
     coreml_prediction_reason,
+    coreml_predictor,
     export_model,
     package_size,
     verify_model,
@@ -269,6 +270,41 @@ def test_benchmark_export_runs_only_selected_backends(monkeypatch: pytest.Monkey
     assert units == [ct.ComputeUnit.ALL]
     assert [row.name for row in timings] == ["Core ML ALL"]
     assert timings[0].median_ms is not None
+
+
+def test_coreml_collection_loads_once_and_returns_scores_in_class_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    archive = BytesIO()
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr(f"{PACKAGE_NAME}/marker", "package")
+    loads = []
+    images = []
+
+    def predict(inputs):
+        images.append(inputs["image"])
+        return {"probabilities": {"second": 0.25, "first": 0.75}}
+
+    def load_model(path, *, compute_units):
+        assert (Path(path) / "marker").read_text() == "package"
+        loads.append((Path(path), compute_units))
+        return SimpleNamespace(
+            get_spec=lambda: SimpleNamespace(
+                description=SimpleNamespace(predictedProbabilitiesName="probabilities")
+            ),
+            predict=predict,
+        )
+
+    monkeypatch.setattr("image_classifier_lab.coreml.coreml_prediction_reason", lambda: None)
+    monkeypatch.setattr(ct.models, "MLModel", load_model)
+    exported = Export(archive.getvalue(), 0, "float32", None)
+    with coreml_predictor(exported, ("first", "second"), "ALL") as run:
+        assert run(Image.new("RGB", (37, 19), "red")) == (0.75, 0.25)
+        assert run(Image.new("RGB", (19, 37), "blue")) == (0.75, 0.25)
+    [(path, compute_units)] = loads
+    assert compute_units == ct.ComputeUnit.ALL and not path.exists()
+    assert [image.size for image in images] == [(IMAGE_SIZE, IMAGE_SIZE)] * 2
+    assert [image.getpixel((0, 0)) for image in images] == [(255, 0, 0), (0, 0, 255)]
 
 
 def test_benchmark_pytorch_without_an_export() -> None:
