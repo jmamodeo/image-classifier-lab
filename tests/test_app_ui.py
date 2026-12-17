@@ -562,6 +562,45 @@ def test_testing_requires_full_classes_after_duplicate_exclusion(
     assert any("Choose a smaller size" in text for text in texts(app.warning))
 
 
+def test_testing_reports_a_failed_builtin_image_download(
+    trained_app: AppTest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*, testing: bool) -> list[LabeledImages]:
+        assert testing
+        raise urllib.error.URLError("offline")
+
+    monkeypatch.setattr(ui, "_cached_public_image_groups", fail)
+    app = new_app()
+    app.session_state[ui.TRAINING_RUNS_KEY] = trained_app.session_state[ui.TRAINING_RUNS_KEY]
+    app.run()
+    app.radio(key="testing-source").set_value("public").run()
+    assert not app.exception
+    assert app.button(key="test_image").disabled
+    assert any(
+        "Could not download the public CIFAR-10 dataset" in error for error in texts(app.error)
+    )
+
+
+def test_testing_saves_a_bounded_preview_for_a_large_upload(
+    trained_app: AppTest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ui, "predict_batch_probabilities", lambda *_args: [[0.8, 0.1, 0.1]])
+    app = new_app()
+    app.session_state[ui.TRAINING_RUNS_KEY] = trained_app.session_state[ui.TRAINING_RUNS_KEY]
+    app.run()
+    photo = io.BytesIO()
+    Image.new("RGB", (800, 400)).save(photo, format="PNG")
+    app.file_uploader(key="test-files-1").set_value(
+        ("wide.png", photo.getvalue(), "image/png")
+    ).run()
+    app.button(key="test_image").click().run()
+    assert not app.exception and not app.error
+    (run,) = app.session_state[ui.TESTING_RUNS_KEY]
+    (prediction,) = run.predictions
+    with Image.open(io.BytesIO(prediction.preview)) as preview:
+        assert preview.size == (240, 120)
+
+
 def test_histories_select_new_runs_and_restore_older_results(
     trained_app: AppTest,
     monkeypatch: pytest.MonkeyPatch,
