@@ -2,7 +2,10 @@ key = "dynamics"
 number = 5
 short = "Practice"
 title = "Learning versus memorizing"
-question = "How do you know a dog is a dog when you've never seen that dog before?"
+summary = """\
+  A model can get better at recognizing its training images without getting \
+  better at recognizing new ones. Compare training and validation results, then \
+  change a shape's color to see whether the classifier relies on it."""
 
 [[blocks]]
 heading = "More looks, or more dogs?"

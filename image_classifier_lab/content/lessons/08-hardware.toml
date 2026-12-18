@@ -2,7 +2,10 @@ key = "hardware"
 number = 8
 short = "Hardware"
 title = "The physical cost of intelligence"
-question = "Once you've learned to recognize someone, what work is left to do each time you see them?"
+summary = """\
+  Recognizing an image takes computation and memory even after training is done. \
+  Compare how batch size affects training and measure how long a trained model \
+  takes to make predictions."""
 
 [[blocks]]
 heading = "A familiar face still takes work"

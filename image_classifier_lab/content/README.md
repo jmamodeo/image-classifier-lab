@@ -3,9 +3,10 @@
 The files in this folder are the lesson text and the control explanations
 shown by the app:
 
-- `lessons/` holds one TOML file per lesson. Each starts with a `question`,
-  follows a familiar experience through `[[blocks]]`, and ends with one
-  `[investigation]` using the classifier. The file number sets the order;
+- `lessons/` holds one TOML file per lesson. Each starts with a short `summary`
+  of the main idea and what the reader will try, follows a familiar experience
+  through `[[blocks]]`, and ends with one `[investigation]` using the classifier.
+  The file number sets the order;
   keep the topic `key` stable for shared links and **Mark explored**.
 - `concepts.toml` holds the caption and panel text for each control.
 

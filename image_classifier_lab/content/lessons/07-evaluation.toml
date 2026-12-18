@@ -2,7 +2,10 @@ key = "evaluation"
 number = 7
 short = "Mistakes"
 title = "When perception goes wrong"
-question = "How can you be so sure it's your friend across the street and still be wrong?"
+summary = """\
+  A classifier can give a wrong answer a high confidence score, and it picks a \
+  label even when the right one is missing. Compare confidence with accuracy, \
+  then use a confusion matrix to see which labels the classifier mixes up."""
 
 [[blocks]]
 heading = "The coat, the walk, the wrong person"

@@ -77,13 +77,13 @@ def test_app_script_boots() -> None:
     assert not app.exception
     titles = [title.value for title in app.title]
     assert "Welcome to Image Classifier Lab" in titles
-    assert any(item.value.startswith(f"#### 1 of 8 · {SECTIONS[0].title}") for item in app.markdown)
+    assert any(item.value == f"#### {SECTIONS[0].title}" for item in app.markdown)
     assert app.button_group(key=LESSON_KEY).options == [
-        f"{section.number} {section.short}" for section in SECTIONS
+        f"Lesson {section.number}" for section in SECTIONS
     ]
     assert [item.value for item in app.main.subheader] == ["Lessons", "Training", "Testing"]
     markdown = " ".join(getattr(item, "value", "") for item in app.markdown)
-    assert SECTIONS[0].question in markdown
+    assert SECTIONS[0].summary in markdown
     assert SECTIONS[0].investigation.heading in markdown
     assert app.checkbox(key="done-images").label == "Mark explored"
     batch = next(item for item in app.sidebar.number_input if "Batch" in item.label)

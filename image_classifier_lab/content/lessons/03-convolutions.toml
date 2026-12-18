@@ -2,7 +2,9 @@ key = "convolutions"
 number = 3
 short = "Patterns"
 title = "From edges to objects"
-question = "How do lines and curves help us recognize a face?"
+summary = """\
+  Filters look for patterns such as edges across an image. Follow a drawing \
+  through the classifier to see how later layers combine clues from wider areas."""
 
 [[blocks]]
 heading = "A peek through a hole in a card"

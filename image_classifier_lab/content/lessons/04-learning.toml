@@ -2,7 +2,10 @@ key = "learning"
 number = 4
 short = "Learning"
 title = "Learning from experience"
-question = "If your first throw falls short, how much harder should you throw next time?"
+summary = """\
+  A classifier learns by adjusting its weights to reduce loss, a measure of how \
+  poorly its scores match the correct labels. Compare learning rates to see how \
+  the size of those adjustments affects results on images set aside for validation."""
 
 [[blocks]]
 heading = "Watch where the ball lands"

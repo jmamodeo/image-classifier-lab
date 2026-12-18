@@ -2,7 +2,10 @@ key = "images"
 number = 1
 short = "Light"
 title = "From light to numbers"
-question = "If light stops at the back of your eye, how does the picture get any farther?"
+summary = """\
+  The retina turns light into patterns of electrical signals, while an image \
+  classifier starts with grids of red, green, and blue pixel values. Move a spot \
+  of light and inspect a drawing's pixels to see why position matters in both cases."""
 
 [[blocks]]
 heading = "A little picture at the back of your eye"

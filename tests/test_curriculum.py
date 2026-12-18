@@ -13,7 +13,7 @@ from image_classifier_lab.observations import RunTrace
 from image_classifier_lab.training import EpochMetrics
 
 
-def test_eight_questions_lead_to_eight_lab_investigations() -> None:
+def test_eight_lessons_lead_to_eight_lab_investigations() -> None:
     assert [section.number for section in SECTIONS] == list(range(1, 9))
     assert [section.key for section in SECTIONS] == [
         "images",
@@ -27,7 +27,7 @@ def test_eight_questions_lead_to_eight_lab_investigations() -> None:
     ]
     assert renderers_cover_the_lessons()
     for section in SECTIONS:
-        assert section.question.endswith("?")
+        assert section.summary.strip()
         assert 1 <= len(section.blocks) <= 2
         assert all(block.paragraphs and block.visual for block in section.blocks)
         assert section.investigation.heading and section.investigation.paragraphs

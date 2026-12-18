@@ -71,7 +71,7 @@ def test_rendered_text_has_no_placeholders_left() -> None:
         for text in (
             section.short,
             section.title,
-            section.question,
+            section.summary,
             *(
                 part
                 for block in (*section.blocks, section.investigation)
