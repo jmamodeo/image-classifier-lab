@@ -18,6 +18,7 @@ from streamlit.testing.v1 import AppTest
 
 from image_classifier_lab import examples, hardware_download, ui
 from image_classifier_lab.coreml import Export
+from image_classifier_lab.curriculum import SECTIONS
 from image_classifier_lab.data import LabeledImages
 from image_classifier_lab.errors import TrainingError
 from image_classifier_lab.model import LearningMode
@@ -311,7 +312,7 @@ def test_training_and_testing_cards_are_below_the_lesson_reader() -> None:
     for heading in headings:
         assert elements[elements.index(heading) + 1] not in app.caption
     assert not app.main.header
-    lesson = next(item for item in app.markdown if item.value.startswith("#### 1 of 8"))
+    lesson = next(item for item in app.markdown if item.value == f"#### {SECTIONS[0].title}")
     assert elements.index(lesson_heading) < elements.index(lesson) < elements.index(lab_heading)
     assert len(app.button_group(key="lesson").options) == 8
     assert train_button(app) in elements[elements.index(lab_heading) :]

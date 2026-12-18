@@ -12,7 +12,7 @@ If light stops at the back of your eye, how does the picture get any farther? In
 
 ![Lesson 1 illustration: a spot at the top of a card falls near the bottom of the retina. The three rows show 2, 2 and 7 pulses in the same interval.](docs/light.png)
 
-Each lesson starts with a familiar experience and ends with an investigation in the classifier. Pick any numbered lesson, or share its address (for example, `?lesson=convolutions` for Lesson 3). **Mark explored** adds a check beside the lesson and updates the count out of eight for this session. You can uncheck it at any time. There are no quizzes or prerequisites.
+Pick any numbered lesson, or share its address (for example, `?lesson=convolutions` for Lesson 3). The title and summary are always visible. Open **Lesson material**, which is collapsed by default, to go from a familiar experience to an investigation in the classifier. **Mark explored** adds a check mark beside the lesson in the picker and updates the count out of eight for this session. You can uncheck it at any time. There are no quizzes or prerequisites.
 
 | Lesson | Starting point | In the lab |
 | --- | --- | --- |
@@ -177,7 +177,7 @@ One-line help on the sidebar controls still defines the setting under the cursor
 
 ```
 main.py                               Streamlit entry point
-image_classifier_lab/curriculum.py    lesson questions, story blocks and investigations
+image_classifier_lab/curriculum.py    lesson summaries, story blocks and investigations
 image_classifier_lab/lesson_ui.py     lesson reader, interactions and optional progress
 image_classifier_lab/observations.py  read-only model observations and training run measurements
 image_classifier_lab/diagrams.py      the figures drawn in the lessons
@@ -234,7 +234,7 @@ If you use this software, please cite it. GitHub's "Cite this repository" button
 
 Copyright (c) 2025-2026 John Amodeo.
 
-- **Teaching content**: everything in [`image_classifier_lab/content/`](image_classifier_lab/content/) (the lesson questions, stories, investigations and sidebar help) is under [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). See [LICENSE-CONTENT](LICENSE-CONTENT). Reuse is welcome with attribution to John Amodeo and a link to this repository.
+- **Teaching content**: everything in [`image_classifier_lab/content/`](image_classifier_lab/content/) (the lesson summaries, stories, investigations and sidebar help) is under [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). See [LICENSE-CONTENT](LICENSE-CONTENT). Reuse is welcome with attribution to John Amodeo and a link to this repository.
 - **Everything else**, including the code, this README, and the screenshots in `docs/`, is under the MIT license. See [LICENSE](LICENSE).
 
 See the [CHANGELOG](CHANGELOG.md) for release history.

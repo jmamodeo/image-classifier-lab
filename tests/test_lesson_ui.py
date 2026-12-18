@@ -117,24 +117,30 @@ def lesson_title(app: AppTest) -> str:
 def test_every_topic_link_opens_just_that_lesson_with_no_prerequisites(section: Section) -> None:
     app = open_lessons(page=section.key)
     assert not app.exception and not app.error and not app.warning
-    assert lesson_title(app) == f"#### {section.number} of 8 · {section.title}"
+    title = lesson_title(app)
+    assert title == f"#### {section.title}"
     text = [item.value for item in app.markdown]
-    assert f"**{section.question}**" in text
-    assert f"##### In the lab · {section.investigation.heading}" in text
+    assert text[text.index(title) + 1] == section.summary
+    details, = app.expander
+    assert details.label == "Lesson material"
+    assert not details.proto.expanded
+    detail_text = [item.value for item in details.markdown]
+    assert title not in detail_text and section.summary not in detail_text
+    assert f"##### {section.blocks[0].heading}" in detail_text
+    assert f"##### In the lab · {section.investigation.heading}" in detail_text
     assert not app.get("popover") and not app.get("latex")
-    assert [item.label for item in app.checkbox] == ["Mark explored"]
+    assert [item.label for item in details.checkbox] == ["Mark explored"]
     assert not app.checkbox(key=f"done-{section.key}").value
     assert not app.button
 
 
-def test_reader_displays_the_first_lesson_without_collapse_controls() -> None:
+def test_reader_selects_the_first_lesson_by_default() -> None:
     app = open_lessons()
     assert not app.exception
-    assert not app.expander
     assert lesson_title(app).endswith(SECTIONS[0].title)
     picker = app.button_group(key=LESSON_KEY)
     assert picker.value == SECTIONS[0].key
-    assert picker.options == [f"{section.number} {section.short}" for section in SECTIONS]
+    assert picker.options == [f"Lesson {section.number}" for section in SECTIONS]
     assert [item.key for item in app.checkbox] == [f"done-{SECTIONS[0].key}"]
     assert not app.button
     assert not app.toggle
@@ -176,11 +182,11 @@ def test_progress_keeps_topic_keys_and_ignores_retired_exercises() -> None:
     app.session_state[DONE_KEY] = {"learning", "hardware-precision", "hardware-all"}
     app.query_params[LESSON_PARAM] = "learning"
     app.run()
-    assert lesson_title(app).startswith("#### 4 of 8")
+    assert lesson_title(app) == f"#### {SECTION_BY_KEY['learning'].title}"
     assert app.checkbox(key="done-learning").value
     assert app.get("progress")[0].proto.value == int(100 / 8)
     app.button_group(key=LESSON_KEY).set_value("convolutions").run()
-    assert lesson_title(app).startswith("#### 3 of 8")
+    assert lesson_title(app) == f"#### {SECTION_BY_KEY['convolutions'].title}"
     assert not app.checkbox(key="done-convolutions").value
     assert app.session_state[DONE_KEY] == {"learning"}
 
@@ -193,17 +199,19 @@ def test_mark_explored_is_reversible_across_lessons() -> None:
     app.checkbox(key=f"done-{first.key}").check().run()
     assert app.session_state[DONE_KEY] == {first.key}
     assert "1 of 8 lessons explored." in captions(app)
-    assert app.button_group(key=LESSON_KEY).options[0] == f"1 {first.short} ✓"
+    assert app.button_group(key=LESSON_KEY).options[:2] == ["Lesson 1 ✓", "Lesson 2"]
 
     app.button_group(key=LESSON_KEY).set_value(second.key).run()
     app.checkbox(key=f"done-{second.key}").check().run()
     assert app.session_state[DONE_KEY] == {first.key, second.key}
+    assert app.button_group(key=LESSON_KEY).options[:2] == ["Lesson 1 ✓", "Lesson 2 ✓"]
 
     app.button_group(key=LESSON_KEY).set_value(first.key).run()
     assert app.checkbox(key=f"done-{first.key}").value is True
     app.checkbox(key=f"done-{first.key}").uncheck().run()
     assert app.session_state[DONE_KEY] == {second.key}
     assert "1 of 8 lessons explored." in captions(app)
+    assert app.button_group(key=LESSON_KEY).options[:2] == ["Lesson 1", "Lesson 2 ✓"]
 
 
 def test_moving_light_changes_which_cells_respond_without_changing_the_total() -> None:

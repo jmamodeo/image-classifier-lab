@@ -2,7 +2,10 @@ key = "transfer"
 number = 6
 short = "Experience"
 title = "A lifetime of learning"
-question = "How much did you already know the first time you saw a new kind of bird?"
+summary = """\
+  A pretrained classifier reuses patterns learned from other images, while a \
+  model trained from scratch starts with random weights. Compare how quickly \
+  each learns to recognize the same new set of classes."""
 
 [[blocks]]
 heading = "Years before anyone told you its name"

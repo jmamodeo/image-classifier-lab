@@ -1,4 +1,4 @@
-"""Each lesson starts with a question and ends with an investigation in the lab."""
+"""Each lesson starts with a summary and ends with an investigation in the lab."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ class Section:
     number: int
     short: str
     title: str
-    question: str
+    summary: str
     blocks: tuple[Block, ...]
     investigation: Block
 
@@ -61,7 +61,7 @@ def _section(record: dict[str, Any], values: dict[str, object]) -> Section:
         number=record["number"],
         short=fill(record["short"], values),
         title=fill(record["title"], values),
-        question=fill(record["question"], values),
+        summary=fill(record["summary"], values),
         blocks=tuple(_block(block, values) for block in record["blocks"]),
         investigation=_block(record["investigation"], values),
     )

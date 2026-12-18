@@ -70,6 +70,7 @@ DONE_KEY = "curriculum_done"
 LESSON_KEY = "lesson"
 LESSON_PARAM = "lesson"
 LESSONS_ANCHOR = "lessons"
+HEADING_JUMP_KEY_PREFIX = "heading-jump-"
 _JUMP_KEY = "_lesson_jumps"
 _JUMPED_KEY = "_lesson_jumped"
 
@@ -118,19 +119,19 @@ def render_curriculum(snapshot: LabSnapshot) -> None:
     st.segmented_control(
         "Lesson",
         options=list(SECTION_BY_KEY),
-        format_func=lambda key: _lesson_label(SECTION_BY_KEY[key], explored),
+        format_func=lambda key: (
+            f"Lesson {SECTION_BY_KEY[key].number}{' ✓' if key in explored else ''}"
+        ),
         key=LESSON_KEY,
         on_change=_lesson_picked,
         label_visibility="collapsed",
     )
-    with st.container(border=True, key="lesson-panel"):
-        st.markdown(f"#### {section.number} of {len(SECTIONS)} · {section.title}")
-        _render_section(section, snapshot)
+    with st.container(border=False, key="lesson-panel"):
+        st.markdown(f"#### {section.title}")
+        st.markdown(section.summary)
+        with st.expander("Lesson material", expanded=False):
+            _render_section(section, snapshot)
     _jump_to_lessons()
-
-
-def _lesson_label(section: Section, explored: set[str]) -> str:
-    return f"{section.number} {section.short}{' ✓' if section.key in explored else ''}"
 
 
 def _current_lesson() -> str:
@@ -173,10 +174,13 @@ def _jump_to_lessons() -> None:
 
 
 def scroll_to_heading(anchor: str, nonce: int) -> None:
-    if "unsafe_allow_javascript" in inspect.signature(st.html).parameters:
-        st.html(jump_script(nonce, anchor=anchor), unsafe_allow_javascript=True)
-    else:
-        components.html(jump_script(nonce, in_iframe=True, anchor=anchor), height=0)
+    # The keyed container is styled out of the layout, so the script leaving on
+    # the next rerun doesn't pull the sections below it upward.
+    with st.container(key=f"{HEADING_JUMP_KEY_PREFIX}{anchor}"):
+        if "unsafe_allow_javascript" in inspect.signature(st.html).parameters:
+            st.html(jump_script(nonce, anchor=anchor), unsafe_allow_javascript=True)
+        else:
+            components.html(jump_script(nonce, in_iframe=True, anchor=anchor), height=0)
 
 
 def _explored() -> set[str]:
@@ -194,18 +198,18 @@ def _mark_explored(key: str) -> None:
 
 
 def _render_section(section: Section, snapshot: LabSnapshot) -> None:
-    st.markdown(f"**{section.question}**")
     for block in section.blocks:
         _render_block(block, snapshot)
-    with st.container(border=True):
-        _render_block(section.investigation, snapshot, prefix="In the lab · ")
-    st.checkbox(
-        "Mark explored",
-        key=f"done-{section.key}",
-        value=section.key in _explored(),
-        on_change=_mark_explored,
-        args=(section.key,),
-    )
+    _render_block(section.investigation, snapshot, prefix="In the lab · ")
+    st.divider()
+    with st.container(horizontal=True, horizontal_alignment="right"):
+        st.checkbox(
+            "Mark explored",
+            key=f"done-{section.key}",
+            value=section.key in _explored(),
+            on_change=_mark_explored,
+            args=(section.key,),
+        )
 
 
 def _render_block(block: Block, snapshot: LabSnapshot, *, prefix: str = "") -> None:

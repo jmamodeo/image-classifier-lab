@@ -50,6 +50,7 @@ from image_classifier_lab.explanations import CONCEPTS
 from image_classifier_lab.hardware import INFERENCE_LABELS, detect_hardware, inference_configuration
 from image_classifier_lab.hardware_download import render_hardware_download
 from image_classifier_lab.lesson_ui import (
+    HEADING_JUMP_KEY_PREFIX,
     LESSONS_ANCHOR,
     LabSnapshot,
     render_curriculum,
@@ -240,6 +241,33 @@ h1#welcome-to-image-classifier-lab {{
 }}
 #stSidebar nav[aria-label="Outline"] li + li {{
     margin-top: 0.35rem;
+}}
+/* Extra room above each major section so it reads as a new part of the page. */
+.stElementContainer:has(:is(#{LESSONS_ANCHOR}, #{TRAINING_ANCHOR}, #{TESTING_ANCHOR})) {{
+    margin-top: 1.5rem;
+}}
+/* Fixed-width buttons keep one row when there's room; check marks never change the wrap. */
+.st-key-lesson [role="radiogroup"] > button {{
+    flex: 0 0 auto;
+    min-width: 6rem;
+    padding-inline: 0.75rem;
+}}
+/* Scroll scripts come and go between reruns; keep them from taking up a row. */
+[data-testid="stLayoutWrapper"]:has(> [class*="st-key-{HEADING_JUMP_KEY_PREFIX}"]),
+.stVerticalBlock > [class*="st-key-{HEADING_JUMP_KEY_PREFIX}"] {{
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}}
+.st-key-lesson-panel [class*="st-key-done-"] [data-testid="stCheckbox"] > label {{
+    box-sizing: border-box;
+    min-width: 7.5rem;
+    min-height: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(23, 32, 42, 0.2);
+    border-radius: 0.5rem;
 }}
 .st-key-hardware-backward,
 .st-key-hardware-forward,
@@ -447,8 +475,8 @@ def main() -> None:
     st.markdown(_STYLES, unsafe_allow_html=True)
     st.title(WELCOME_TITLE)
     st.caption(
-        "Learn how an image classifier works in eight short lessons (CC\u00a0BY\u00a04.0), "
-        "then train, test, and export one of your own (MIT)."
+        "Learn how vision and image classifiers work in eight short lessons (CC\u00a0BY\u00a04.0), "
+        "then train, test, and compare your own (MIT)."
     )
     lesson_slot = st.container()
     snapshot = _render_workspace(settings)
@@ -1065,7 +1093,7 @@ def _try_split(
     if _is_unstarted(groups):
         return None, (
             "info",
-            "Add a label and at least two images to each class, or switch to the built-in shapes.",
+            "Add a label and at least two images to each class.",
         )
     try:
         return split_dataset(groups, settings.val_fraction, settings.seed), None
@@ -1236,7 +1264,7 @@ def _render_testing(
                 )
         with _section("testing-action"):
             if trained is None:
-                st.info("Train a model before testing images.")
+                st.info("Train a model to test on images.")
             if backend is None:
                 st.info("Select Testing hardware in Settings to test images.")
             with st.container(horizontal=True, horizontal_alignment="right"):

@@ -2,7 +2,9 @@ key = "neuron"
 number = 2
 short = "Neuron"
 title = "The artificial neuron"
-question = "When many cells send signals to one cell, do they all have the same say in what it does next?"
+summary = """\
+  An artificial neuron gives each input a weight, then adds the weighted values \
+  to get a score. Change one connection to see how it can shift which label wins."""
 
 [[blocks]]
 heading = "Many messages, one response"
