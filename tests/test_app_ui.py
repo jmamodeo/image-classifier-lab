@@ -257,15 +257,19 @@ def test_hardware_download_dialog_links_only_published_builds(
         if 'id="hardware-download-options"' in item.proto.body
     )
     options = ElementTree.fromstring(content.split("</ul>", 1)[0] + "</ul>")
+    linux = (
+        "https://github.com/jmamodeo/image-classifier-lab/releases/latest/download/"
+        "image-classifier-lab-1.1.1-linux.zip"
+    )
     assert [(link.text, link.attrib["href"]) for link in options.findall("./li/a")] == [
-        ("Mac", url)
+        ("Mac", url),
+        ("Linux", linux),
     ]
     instructions = "".join(options.itertext())
     assert "image-classifier-lab folder" in instructions
     assert "run ./launch" in instructions
     assert any("uninstall command included in the download" in text for text in texts(app.caption))
     assert "Windows — download not published yet." in "".join(options.itertext())
-    assert "Linux — download not published yet." in "".join(options.itertext())
 
 
 def test_local_runtime_hides_download_even_with_a_published_build(
