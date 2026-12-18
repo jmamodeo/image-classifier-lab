@@ -3,12 +3,20 @@
 The files in this folder are the lesson text and the control explanations
 shown by the app:
 
-- `lessons/` holds one TOML file per lesson: title, objectives, explanation
-  blocks, and exercises with their checks.
+- `lessons/` holds one TOML file per lesson. Each starts with a `question`,
+  follows a familiar experience through `[[blocks]]`, and ends with one
+  `[investigation]` using the classifier. The file number sets the order;
+  keep the topic `key` stable for shared links and **Mark explored**.
 - `concepts.toml` holds the caption and panel text for each control.
 
+Start with what the reader can see or try. Explain an idea before naming it.
+Use `visual` to pair a block with an illustration or a real observation in
+[`lesson_ui.py`](../lesson_ui.py). Describe important changes in words or
+numbers too. Keep examples distinct from measured results. An investigation
+invites a comparison, not a quiz, and never changes the lab's settings.
+
 Numbers the code also uses are written as placeholders such as
-`{image_size}`. The app fills them in from the same constants the training
+`{default_learning_rate}`. The app fills them in from the same constants the training
 code reads, so the text stays in step with the code.
 
 Everything in this folder is licensed under

@@ -57,6 +57,7 @@ from image_classifier_lab.lesson_ui import (
 )
 from image_classifier_lab.measure import RunRecord, make_run_record
 from image_classifier_lab.model import LearningMode
+from image_classifier_lab.observations import RunTrace
 from image_classifier_lab.plots import plot_confusion, plot_history, plot_probabilities
 from image_classifier_lab.training import (
     DEFAULT_AUGMENT,
@@ -507,6 +508,7 @@ def _render_workspace(settings: Settings) -> LabSnapshot:
                 _render_results(trained)
 
     _render_testing(trained, settings, training_runs=runs)
+    inputs = getattr(trained, "inputs", None)
     return LabSnapshot(
         class_count=class_count,
         source=str(source),
@@ -520,6 +522,9 @@ def _render_workspace(settings: Settings) -> LabSnapshot:
         inference_backend=settings.inference_backend,
         precision=settings.precision,
         training_records=records,
+        shapes=tuple(groups) if source == "shapes" and groups else (),
+        trained_source=inputs.source if inputs else None,
+        latest_runs=tuple(RunTrace(run.run_id, run.mode, run.result.history) for run in runs[:2]),
     )
 
 

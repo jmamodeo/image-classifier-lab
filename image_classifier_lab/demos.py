@@ -1,10 +1,4 @@
-"""Small calculations the lessons show directly.
-
-A hand-built filter, a softmax, and a one-number gradient step live here so a
-lesson can show the arithmetic without pretending it is the ResNet. So do the
-ray paths through a schematic eye. Nothing in this module reads a trained
-model or a finished run.
-"""
+"""Small teaching examples, independent of the learner's saved model."""
 
 from __future__ import annotations
 
@@ -12,7 +6,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from image_classifier_lab.data import IMAGENET_MEAN, IMAGENET_STD
 
@@ -36,6 +30,30 @@ TOY_CONFUSION: tuple[tuple[int, ...], ...] = (
 )
 
 TOY_LOSS_TARGET = 2.0
+
+
+def rearrange(swaps: int) -> tuple[int, ...]:
+    """Trade each corner of the X with one side, preserving all nine values."""
+    trades = ((0, 1), (2, 5), (8, 7), (6, 3))
+    if not 0 <= swaps <= len(trades):
+        raise ValueError("Choose between zero and four swaps.")
+    cells = [9, 0, 9, 0, 9, 0, 9, 0, 9]
+    for corner, side in trades[:swaps]:
+        cells[corner], cells[side] = cells[side], cells[corner]
+    return tuple(cells)
+
+
+def recolor_shape(image: Image.Image, sample: Image.Image) -> Image.Image:
+    """Give a two-color built-in drawing the ink of another, keeping its exact outline."""
+    colors = sample.getcolors(2)
+    if not colors or len(colors) != 2:
+        raise ValueError("The sample must be a drawing with one ink and one background color.")
+    ink = next(color for _, color in colors if color != sample.getpixel((0, 0)))
+    background = Image.new("RGB", image.size, image.getpixel((0, 0)))
+    mask = ImageChops.difference(image, background).convert("L").point(lambda v: 255 if v else 0)
+    result = image.copy()
+    result.paste(ink, mask=mask)
+    return result
 
 
 def pixel_pipeline(

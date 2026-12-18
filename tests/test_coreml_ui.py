@@ -337,21 +337,18 @@ def test_conversion_and_verification_failures_are_reported(monkeypatch: pytest.M
     assert any(e.value == "Could not verify the Core ML model: Runtime failed" for e in app.error)
 
 
-def test_hardware_exercises_persist_independently(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_exploring_hardware_does_not_require_measurements(monkeypatch: pytest.MonkeyPatch) -> None:
     app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True)
     assert not app.sidebar.checkbox(key="inference-CPU_AND_NE").disabled
     app.session_state[TRAINING_RUNS_KEY] = (_artifact(nn.Identity()),)
     app.run()
     assert any("Train s/epoch" in table.value.columns for table in app.table)
-    for key in ("hardware-neural-engine", "hardware-all"):
-        app.checkbox(key=f"done-{key}").check()
-    app.run()
+    assert [item.key for item in app.main.checkbox] == ["done-hardware"]
+    app.checkbox(key="done-hardware").check().run()
     app.button_group(key=LESSON_KEY).set_value("evaluation").run()
     app.button_group(key=LESSON_KEY).set_value("hardware").run()
-    assert app.checkbox(key="done-hardware-neural-engine").value
-    assert app.checkbox(key="done-hardware-all").value
-    assert not app.checkbox(key="done-hardware").value
-    assert not app.checkbox(key="done-hardware-precision").value
-    app.checkbox(key="done-hardware-all").uncheck().run()
-    assert app.session_state[DONE_KEY] == {"hardware-neural-engine"}
-    assert any(item.value == "1 of 11 exercises marked done." for item in app.caption)
+    assert app.checkbox(key="done-hardware").value
+    assert app.session_state[DONE_KEY] == {"hardware"}
+    assert not app.session_state["coreml_exports"]
+    assert not app.session_state["inference_timings"]
+    assert any(item.value == "1 of 8 lessons explored." for item in app.caption)

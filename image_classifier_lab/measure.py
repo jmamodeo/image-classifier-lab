@@ -339,7 +339,6 @@ def resnet18_structure(num_classes: int) -> Analysis:
         raise ValueError("num_classes must be an integer of at least 2.")
     state = torch.get_rng_state()
     try:
-        torch.manual_seed(0)
         model = create_model(num_classes, LearningMode.NOVEL, weights=None)
         example = torch.zeros(1, 3, IMAGE_SIZE, IMAGE_SIZE)
         return analyze_forward(model, example)

@@ -83,38 +83,31 @@ def test_app_script_boots() -> None:
     ]
     assert [item.value for item in app.main.subheader] == ["Lessons", "Training", "Testing"]
     markdown = " ".join(getattr(item, "value", "") for item in app.markdown)
-    assert "Learning objectives" in markdown
+    assert SECTIONS[0].question in markdown
+    assert SECTIONS[0].investigation.heading in markdown
+    assert app.checkbox(key="done-images").label == "Mark explored"
     batch = next(item for item in app.sidebar.number_input if "Batch" in item.label)
     assert batch.value == 4
-    assert any("Exercise" in getattr(item, "value", "") for item in app.markdown)
     assert any(button.label == "Train model" for button in app.button)
     assert all(button.label != "Open the training lab" for button in app.button)
 
 
-def test_exercise_done_persists_across_lessons() -> None:
-    """Checked exercises survive interactions in other lessons."""
+def test_exploration_persists_across_the_reader_and_training_controls() -> None:
     app = AppTest.from_file(str(ROOT / "main.py"), default_timeout=60)
-    total = sum(len(section.exercise_items()) for section in SECTIONS)
     app.run()
     assert not app.exception
     app.checkbox(key="done-images").check().run()
     assert not app.exception
     assert app.checkbox(key="done-images").value is True
-    assert _exercises_marked(app) == f"1 of {total} exercises marked done."
-
     app.button_group(key=LESSON_KEY).set_value("neuron").run()
-    app.slider(key="neuron-bias").set_value(1.0).run()
+    app.slider(key="middle-weight").set_value(-1)
+    app.radio(key="source").set_value("shapes").run()
     assert not app.exception
-    assert _exercises_marked(app) == f"1 of {total} exercises marked done."
+    assert not app.checkbox(key="done-neuron").value
 
     app.button_group(key=LESSON_KEY).set_value("images").run()
-    app.slider(key="norm-pixel").set_value(63).run()
+    app.slider(key="pixel-index").set_value(63).run()
     assert not app.exception
     assert app.checkbox(key="done-images").value is True
-    assert _exercises_marked(app) == f"1 of {total} exercises marked done."
-
-
-def _exercises_marked(app: AppTest) -> str:
-    marked = [caption.value for caption in app.caption if "exercises marked done" in caption.value]
-    assert len(marked) == 1
-    return marked[0]
+    assert any(caption.value == "1 of 8 lessons explored." for caption in app.caption)
+    assert app.radio(key="source").value == "shapes"
