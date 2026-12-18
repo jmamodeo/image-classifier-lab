@@ -14,8 +14,7 @@ _BUILDS = (
     (
         "MACOS",
         "Mac",
-        "Extract the download and open the image-classifier-lab folder. "
-        "In Terminal, run ./launch.",
+        "Extract the download and open the image-classifier-lab folder. In Terminal, run ./launch.",
     ),
     (
         "WINDOWS",

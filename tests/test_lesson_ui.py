@@ -121,7 +121,7 @@ def test_every_topic_link_opens_just_that_lesson_with_no_prerequisites(section: 
     assert title == f"#### {section.title}"
     text = [item.value for item in app.markdown]
     assert text[text.index(title) + 1] == section.summary
-    details, = app.expander
+    (details,) = app.expander
     assert details.label == "Lesson material"
     assert not details.proto.expanded
     detail_text = [item.value for item in details.markdown]
