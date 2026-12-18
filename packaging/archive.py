@@ -24,7 +24,8 @@ def zip_file(archive: ZipFile, path: str, data: bytes, mode: int) -> None:
 
 
 def stage(output: Path) -> None:
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    version = project["project"]["version"]
     folder = f"image-classifier-lab-{version}"
     output.mkdir(parents=True, exist_ok=True)
     for platform, (launcher, uninstaller) in PLATFORMS.items():
@@ -32,8 +33,10 @@ def stage(output: Path) -> None:
         windows = platform == "windows"
         mode = 0o644 if windows else 0o755
         with ZipFile(path, "w") as archive:
-            zip_file(archive, f"{folder}/launch", (ROOT / "packaging" / launcher).read_bytes(), mode)
-            zip_file(archive, f"{folder}/uninstall", (ROOT / "packaging" / uninstaller).read_bytes(), mode)
+            launch_bytes = (ROOT / "packaging" / launcher).read_bytes()
+            uninstall_bytes = (ROOT / "packaging" / uninstaller).read_bytes()
+            zip_file(archive, f"{folder}/launch", launch_bytes, mode)
+            zip_file(archive, f"{folder}/uninstall", uninstall_bytes, mode)
         print(path.name)
 
 
