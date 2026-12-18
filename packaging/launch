@@ -1,0 +1,44 @@
+#!/bin/bash
+set -euo pipefail
+
+repo_zip="https://github.com/jmamodeo/image-classifier-lab/archive/refs/heads/main.zip"
+
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    data="$HOME/Library/Application Support/Image Classifier Lab"
+else
+    data="${XDG_DATA_HOME:-$HOME/.local/share}/image-classifier-lab"
+fi
+
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "Python 3.11 or newer is required." >&2
+    exit 1
+fi
+python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else "Python 3.11 or newer is required.")'
+
+mkdir -p "$data"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+echo "Fetching the latest Image Classifier Lab."
+curl --fail --silent --show-error --location "$repo_zip" --output "$tmp/main.zip"
+python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$tmp/main.zip" "$tmp"
+src="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d -name 'image-classifier-lab-*' | head -n 1)"
+if [[ -z "$src" || ! -f "$src/main.py" || ! -f "$src/requirements.txt" ]]; then
+    echo "The downloaded code is missing main.py or requirements.txt." >&2
+    exit 1
+fi
+
+rm -rf "$data/app"
+mkdir -p "$data/app"
+cp -R "$src"/. "$data/app/"
+
+if [[ ! -x "$data/venv/bin/python" ]]; then
+    python3 -m venv "$data/venv"
+fi
+"$data/venv/bin/python" -m pip install --upgrade pip
+"$data/venv/bin/python" -m pip install -r "$data/app/requirements.txt"
+
+echo "Starting Image Classifier Lab. Press Ctrl+C to stop."
+export IMAGE_CLASSIFIER_LAB_LOCAL_RUN=1
+cd "$data/app"
+exec "$data/venv/bin/python" -m streamlit run main.py

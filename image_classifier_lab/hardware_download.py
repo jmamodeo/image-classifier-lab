@@ -13,20 +13,19 @@ import streamlit as st
 _BUILDS = (
     (
         "MACOS",
-        "Apple Silicon Mac",
-        "Extract the download and open the versioned image-classifier-lab folder. "
-        "Double-click launch.command in Finder.",
+        "Mac",
+        "Extract the download and open the image-classifier-lab folder. In Terminal, run ./launch.",
     ),
     (
         "WINDOWS",
-        "Windows (64-bit)",
-        "Extract the download and open the versioned image-classifier-lab folder. "
-        "Right-click launch.ps1 and choose Run with PowerShell if available.",
+        "Windows",
+        "Extract the download and open the image-classifier-lab folder. "
+        "In PowerShell, run powershell -ExecutionPolicy Bypass -File .\\launch.",
     ),
     (
         "LINUX",
-        "Linux (64-bit)",
-        "Extract the download and open a terminal in the versioned image-classifier-lab folder. "
+        "Linux",
+        "Extract the download and open a terminal in the image-classifier-lab folder. "
         "Run ./launch.",
     ),
 )
@@ -84,7 +83,6 @@ def _download_dialog() -> None:
         options.append(
             f'<li><a href="{html.escape(url, quote=True)}" rel="noopener">{label}</a>'
             f'<p aria-live="polite"{hidden}>{html.escape(instructions)} '
-            "Keep app.zip next to the launcher. "
             "The file saves wherever your browser puts downloads.</p></li>"
         )
     markup = '<ul id="hardware-download-options">' + "".join(options) + "</ul>"

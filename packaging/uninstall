@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    data="$HOME/Library/Application Support/Image Classifier Lab"
+else
+    data="${XDG_DATA_HOME:-$HOME/.local/share}/image-classifier-lab"
+fi
+
+if [[ ! -e "$data" ]]; then
+    echo "Image Classifier Lab is not installed here."
+    exit 0
+fi
+
+echo "Remove the local Image Classifier Lab, its virtual environment, and its downloaded code from:"
+echo "$data"
+if [[ "${1:-}" != "--yes" ]]; then
+    read -r -p "Continue? [y/N] " response || response=
+    case "$response" in
+        [yY]|[yY][eE][sS]) ;;
+        *) echo "Cancelled."; exit 0 ;;
+    esac
+fi
+
+rm -rf "$data"
+echo "Image Classifier Lab was uninstalled."
