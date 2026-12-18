@@ -128,17 +128,13 @@ The float32 package was 44,726,483 bytes and the float16 package 22,383,231 byte
 
 ### Try on your own hardware
 
-In the hosted lab, click **Run locally** at the bottom of the **Settings** sidebar, choose your platform, and extract the download. Open the versioned folder (for example, `image-classifier-lab-v1.1.1`) and keep `app.zip` beside the launcher; there's no need to extract `app.zip` yourself. On Apple silicon, double-click `launch.command` in Finder. On Windows x64, right-click `launch.ps1` and choose **Run with PowerShell** if your system offers it. On Linux x64, open a terminal in that folder and run `./launch` (the launcher uses `curl`, `tar`, `unzip`, and `sha256sum`). Follow your system's normal security prompts or ask your administrator if running scripts is restricted.
+In the hosted lab, click **Run locally** at the bottom of the **Settings** sidebar, choose your platform, and extract the download. Each download is a zip named for the app and version, such as `image-classifier-lab-1.1.1-macos.zip`, and contains `launch` and `uninstall`.
 
-The first launch needs internet access and installs Python and dependencies in your user data folder, without changing your system Python. The lab opens in your browser; keep the terminal open while you use it and press Ctrl+C there to stop. Later launches reuse the same version. **To update, download and extract the new package.**
+Open the `image-classifier-lab-<version>` folder. On Mac or Linux, run `./launch` in a terminal. On Windows, open PowerShell in that folder and run `powershell -ExecutionPolicy Bypass -File .\launch`.
 
-**To uninstall**, stop the lab, then run `uninstall.command` on Mac, `uninstall.ps1` with PowerShell on Windows, or `./uninstall` on Linux. Confirm the location shown. It removes all the lab's installed versions, private Python and virtual environments, and private caches, including downloaded model weights and example images. It leaves the downloaded ZIP, extracted launch files, browser data, and any exports you saved elsewhere alone. Shared caches from older releases aren't deleted because other apps may use them.
+`launch` downloads the latest code from this repository, creates a Python virtual environment, installs the packages in `requirements.txt`, and opens the lab in your browser. Keep the terminal open while you use it, and press Ctrl+C there to stop. Later launches fetch the latest code again and reuse the virtual environment.
 
-On Windows and Linux, the first install includes CUDA 12.8 PyTorch libraries, which may take a large download. The same launcher uses the GPU if a compatible NVIDIA device and driver are available, or runs on CPU if not. Apple silicon uses Metal when available. After setup, built-in shapes in From Scratch mode work offline. Pretrained weights and built-in photos can require a first-use download.
-
-For maintainers: the [Local launchers workflow](.github/workflows/standalone.yml) stages three versioned ZIPs with SHA-256 checksums. Each includes the same fixed app archive, so there is no separate source asset to upload. Run it manually or use `[stage launchers]` in the head commit message for an eligible push. Before publishing, test the scripts on the target systems, including real GPU hardware before claiming acceleration is verified. Upload the assets under a **new** release tag that matches the version in `pyproject.toml`. Set `IMAGE_CLASSIFIER_LAB_MACOS_DOWNLOAD_URL`, `IMAGE_CLASSIFIER_LAB_WINDOWS_DOWNLOAD_URL`, and `IMAGE_CLASSIFIER_LAB_LINUX_DOWNLOAD_URL` to those versioned download URLs. Leave an unset platform unavailable.
-
-For private testing, stage from a worktree with `python packaging/archive.py --preview`, serve the artifacts on loopback, and point a loopback-bound Streamlit preview at the staged ZIPs. The archive server should return `Content-Disposition: attachment`. Use `python packaging/smoke.py --platform macos-arm64 --device gpu` (or `windows-x64`/`linux-x64` with `--device cpu-only` on CPU-only machines) with Playwright and Pillow installed for a clean install and browser smoke check.
+To uninstall, stop the lab, then run `./uninstall` on Mac or Linux, or `powershell -ExecutionPolicy Bypass -File .\uninstall` on Windows. It removes the downloaded code and the virtual environment.
 
 ### From source
 
@@ -211,8 +207,6 @@ ruff check .
 ruff format --check .
 pytest --cov
 ```
-
-Changes go through a pull request into `main` once CI is green. Releases and DOIs are cut by the maintainer.
 
 Tests build every model with `weights=None` and block the weight download, so they stay offline and on CPU. The suite drives the real page with Streamlit's `AppTest`, including a one-epoch training run, and `pytest --cov` fails if coverage of `image_classifier_lab` drops below the floor set in `pyproject.toml`. GitHub Actions runs an import smoke test, Ruff, and `pytest --cov` on Python 3.11, 3.12, and 3.13.
 
