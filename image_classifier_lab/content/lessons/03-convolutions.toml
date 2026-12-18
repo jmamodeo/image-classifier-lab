@@ -1,0 +1,64 @@
+key = "convolutions"
+number = 3
+short = "Patterns"
+title = "From edges to objects"
+question = "How do lines and curves help us recognize a face?"
+
+[[blocks]]
+heading = "A peek through a hole in a card"
+paragraphs = [
+  """\
+    Put a card with a little hole in it over a photograph. Through the hole \
+    you see a short curve. It might be the rim of a cup, part of a wheel or \
+    the corner of a smile. How big a hole would you need to tell?""",
+  """\
+    Try it with a drawing. Move the opening across the card, then make \
+    it wider. At what point can you tell which way the line curves? \
+    When can you tell what it's part of?""",
+]
+visual = "window"
+
+[[blocks]]
+heading = "A cell with a preference"
+paragraphs = [
+  """\
+    Some cells in the part of your brain that handles vision respond \
+    strongly to an edge running in one direction in a small part of the \
+    scene. Turn that same edge sideways and the response can be much weaker.""",
+  """\
+    We can build an artificial version with the connections from the last \
+    lesson. Give the light on one side of a little window a positive weight \
+    and the light on the other side a negative weight. Even light on both \
+    sides cancels out. Try moving the window across an edge, then turn the \
+    edge without changing the connections.""",
+  """\
+    The same set of weights can look for that pattern all over a picture. \
+    That's a **filter**. Lay out the responses according to where they came \
+    from and you get another picture, called a **feature map**. We chose \
+    this filter by hand.""",
+]
+visual = "edge"
+
+[investigation]
+heading = "Follow one picture through the network"
+paragraphs = [
+  """\
+    Put a curve under two eyes and you might see a smile. As signals \
+    travel through the parts of your brain that handle sight, cells can \
+    take in clues from wider areas. Some respond much more strongly to \
+    a face than to other things.""",
+  """\
+    Select your shapes run in **Training History**. Starting here? Train \
+    once on **Built-in shapes**, **Small**, using **Pretrained**. In \
+    that mode the early filters have already learned from photographs.""",
+  """\
+    Look at two drawings through the same filter. Then keep the drawing \
+    still and try another filter. Which parts of the drawing stand out?""",
+  """\
+    Each group of artificial neurons, or **layer**, can use patterns found \
+    by the group before it. A later layer can bring together clues from \
+    farther apart, much as widening the hole let you see the whole curve. \
+    Its map may be harder to read. A bright patch alone doesn't tell us \
+    what the network recognized.""",
+]
+visual = "layers"

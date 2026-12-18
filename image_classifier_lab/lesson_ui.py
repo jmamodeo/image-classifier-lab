@@ -1,10 +1,13 @@
-"""Draw the curriculum. The training lab stays in ``image_classifier_lab.ui``."""
+"""Draw the curriculum. The independent training and testing lab stays in ui.py."""
 
 from __future__ import annotations
 
 import inspect
+import math
+import random
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import accumulate
 from typing import Protocol
 
 import matplotlib.pyplot as plt
@@ -13,8 +16,8 @@ import streamlit.components.v1 as components
 import torch
 from matplotlib.figure import Figure
 from PIL import Image
-from torch import nn
 
+from image_classifier_lab import diagrams
 from image_classifier_lab.coreml import (
     COMPUTE_UNITS,
     MEASURE_RUNS,
@@ -28,84 +31,47 @@ from image_classifier_lab.curriculum import (
     SECTION_BY_KEY,
     SECTIONS,
     Block,
-    Exercise,
     Section,
-    keep_sentence,
     visual_names,
 )
 from image_classifier_lab.data import (
-    IMAGE_SIZE,
-    IMAGENET_MEAN,
-    IMAGENET_STD,
-    describe_split,
-    image_to_model_input,
+    LabeledImages,
+    augmentation_demo_index,
     prepare_image,
+    preview_augmentations,
     split_dataset,
 )
 from image_classifier_lab.demos import (
-    NEURON_BIAS,
-    NEURON_INPUTS,
-    NEURON_WEIGHTS,
     TOY_CONFUSION,
     TOY_NAMES,
     VERTICAL_EDGE,
-    confusion_reading,
-    grayscale,
+    convolve_at,
     interesting_crop,
     neuron,
-    pixel_pipeline,
+    rearrange,
+    recolor_shape,
     softmax,
 )
-from image_classifier_lab.diagrams import (
-    conv1_feature_maps,
-    display_filters,
-    novel_conv1_weight,
-    plot_bars,
-    plot_batch_layout,
-    plot_channel_planes,
-    plot_convolution,
-    plot_cross_entropy,
-    plot_descent,
-    plot_epoch_strip,
-    plot_eye,
-    plot_feature_maps,
-    plot_filter_tiles,
-    plot_memory_parts,
-    plot_neuron,
-    plot_normalization,
-    plot_number_grid,
-    plot_overfit_sketch,
-    plot_residual,
-    plot_retina,
-    plot_softmax,
-    varying_indexes,
+from image_classifier_lab.errors import UserFacingError
+from image_classifier_lab.examples import (
+    BUILTIN_CLASS_SIZES,
+    make_shape_dataset,
+    make_shape_test_candidates,
+    select_test_groups,
 )
-from image_classifier_lab.errors import TrainingError
-from image_classifier_lab.examples import make_shape_dataset
 from image_classifier_lab.hardware import INFERENCE_LABELS
-from image_classifier_lab.measure import (
-    MEASURE_NOTES,
-    Analysis,
-    RunRecord,
-    adam_step_defaults,
-    analysis_for_mode,
-    format_bytes,
-    format_count,
-    group_label,
-    resnet18_structure,
-)
+from image_classifier_lab.measure import RunRecord, analysis_for_mode, format_bytes
 from image_classifier_lab.model import LearningMode, architecture_parameter_counts
-from image_classifier_lab.plots import VAL_COLOR, plot_confusion
+from image_classifier_lab.observations import RunTrace, inspect_decision, observe
+from image_classifier_lab.plots import plot_confusion
 from image_classifier_lab.training import TrainResult, resolve_batching
 
 DONE_KEY = "curriculum_done"
-# The lesson picker's widget key, and the page-address parameter that mirrors it.
 LESSON_KEY = "lesson"
 LESSON_PARAM = "lesson"
 LESSONS_ANCHOR = "lessons"
 _JUMP_KEY = "_lesson_jumps"
 _JUMPED_KEY = "_lesson_jumped"
-_EXERCISE_IDS = frozenset(key for section in SECTIONS for key, _ in section.exercise_items())
 
 
 class TrainedRun(Protocol):
@@ -117,12 +83,13 @@ class TrainedRun(Protocol):
     device: str
     mode: LearningMode
     val_images: tuple[Image.Image, ...]
+    image_fingerprints: frozenset[bytes]
     run_id: int
 
 
 @dataclass(frozen=True)
 class LabSnapshot:
-    """What the lessons need from the sidebar and the selected training run."""
+    """The selected model and the newest two runs are independent of each other."""
 
     class_count: int
     source: str
@@ -136,70 +103,22 @@ class LabSnapshot:
     inference_backend: str | None
     precision: Precision
     training_records: tuple[RunRecord, ...] = ()
-
-
-def training_columns(records: Sequence[RunRecord]) -> dict[str, Sequence[str | int | float]]:
-    return {
-        "Mode": [item.mode for item in records],
-        "LR": [f"{item.learning_rate:.4g}" for item in records],
-        "Batch": [item.batch_size for item in records],
-        "Epochs": [item.epochs for item in records],
-        "Augment": ["on" if item.augment else "off" for item in records],
-        "Device": [item.device_label for item in records],
-        "Train loss": [item.final_train_loss for item in records],
-        "Val loss": [item.final_val_loss for item in records],
-        "Val acc.": [f"{item.final_val_accuracy:.0%}" for item in records],
-    }
-
-
-def timing_columns(records: Sequence[RunRecord]) -> dict[str, Sequence[str | int | float]]:
-    timing: dict[str, Sequence[str | int | float]] = {
-        "Mode": [item.mode for item in records],
-        "Batch": [item.batch_size for item in records],
-        "Device": [item.device_label for item in records],
-        "Train s/epoch": [_seconds(item.mean_train_seconds) for item in records],
-        "Val s/epoch": [_seconds(item.mean_val_seconds) for item in records],
-        "Images/s": [_rate(item.images_per_second) for item in records],
-    }
-    if any(item.peak_memory_bytes for item in records):
-        timing["CUDA peak"] = [
-            format_bytes(item.peak_memory_bytes) if item.peak_memory_bytes else "—"
-            for item in records
-        ]
-    return timing
-
-
-def render_run_log(records: Sequence[RunRecord]) -> None:
-    if not records:
-        st.caption("No runs yet. Train a model to compare runs here.")
-        return
-    st.caption("Newest run first. Choose a run in Training History to view its results.")
-    st.table(training_columns(records))
-    st.table(timing_columns(records))
-    st.caption(
-        "Images per second counts training images scored, divided by the training "
-        "pass. That pass includes loading the images and the optimizer step. "
-        "Validation seconds are the holdout pass and are not in the images/s figure."
-    )
+    shapes: tuple[LabeledImages, ...] = ()
+    trained_source: str | None = None
+    latest_runs: tuple[RunTrace, ...] = ()
 
 
 def render_curriculum(snapshot: LabSnapshot) -> None:
-    """One lesson at a time, above the separately rendered classifier lab.
-
-    Only the selected lesson draws its diagrams. Its selection lives in the page
-    address too, so a refresh or a link keeps it.
-    """
-    _sync_exercise_done()
+    """Only the selected lesson draws its illustrations."""
     st.subheader("Lessons", anchor=LESSONS_ANCHOR)
-    completed = _exercise_done()
-    done = len(completed & _EXERCISE_IDS)
-    st.progress(done / len(_EXERCISE_IDS))
-    st.caption(f"{done} of {len(_EXERCISE_IDS)} exercises marked done.")
+    explored = _explored()
+    st.progress(len(explored) / len(SECTIONS))
+    st.caption(f"{len(explored)} of {len(SECTIONS)} lessons explored.")
     section = SECTION_BY_KEY[_current_lesson()]
     st.segmented_control(
         "Lesson",
-        options=[section.key for section in SECTIONS],
-        format_func=lambda key: _lesson_label(SECTION_BY_KEY[key], completed),
+        options=list(SECTION_BY_KEY),
+        format_func=lambda key: _lesson_label(SECTION_BY_KEY[key], explored),
         key=LESSON_KEY,
         on_change=_lesson_picked,
         label_visibility="collapsed",
@@ -210,13 +129,12 @@ def render_curriculum(snapshot: LabSnapshot) -> None:
     _jump_to_lessons()
 
 
-def _lesson_label(section: Section, completed: set[str]) -> str:
-    finished = all(key in completed for key, _ in section.exercise_items())
-    return f"{section.number} {section.short}{' ✓' if finished else ''}"
+def _lesson_label(section: Section, explored: set[str]) -> str:
+    return f"{section.number} {section.short}{' ✓' if section.key in explored else ''}"
 
 
 def _current_lesson() -> str:
-    """The picked lesson. A cleared picker keeps the last one; a new visit reads the URL."""
+    """A cleared picker keeps the last lesson; a new visit reads the URL."""
     chosen = st.session_state.get(LESSON_KEY)
     if chosen not in SECTION_BY_KEY:
         asked = st.query_params.get(LESSON_PARAM)
@@ -261,496 +179,481 @@ def scroll_to_heading(anchor: str, nonce: int) -> None:
         components.html(jump_script(nonce, in_iframe=True, anchor=anchor), height=0)
 
 
-def _exercise_done() -> set[str]:
-    """IDs whose exercise checkbox is checked.
-
-    Keep a durable record separate from the checkbox widget state.
-    """
-    stored = st.session_state.get(DONE_KEY)
-    if not isinstance(stored, set):
-        stored = set()
-        st.session_state[DONE_KEY] = stored
-    return stored
+def _explored() -> set[str]:
+    # Streamlit discards the previous lesson's checkbox when it leaves the screen.
+    explored: set[str] = st.session_state.setdefault(DONE_KEY, set())
+    explored.intersection_update(SECTION_BY_KEY)
+    return explored
 
 
-def _sync_exercise_done() -> None:
-    """Copy any checkbox that is still in state into the durable set."""
-    done = _exercise_done()
-    for exercise_id in _EXERCISE_IDS:
-        widget_key = f"done-{exercise_id}"
-        if widget_key not in st.session_state:
-            continue
-        if st.session_state[widget_key]:
-            done.add(exercise_id)
-        else:
-            done.discard(exercise_id)
+def _mark_explored(key: str) -> None:
+    if st.session_state[f"done-{key}"]:
+        _explored().add(key)
+    else:
+        _explored().discard(key)
 
 
 def _render_section(section: Section, snapshot: LabSnapshot) -> None:
-    with st.container(border=True):
-        st.markdown("**Learning objectives**")
-        for objective in section.objectives:
-            st.markdown(f"- {objective}")
+    st.markdown(f"**{section.question}**")
     for block in section.blocks:
         _render_block(block, snapshot)
-    for exercise_id, exercise in section.exercise_items():
-        _render_exercise(exercise, exercise_id)
-
-
-def _render_block(block: Block, snapshot: LabSnapshot) -> None:
-    if block.heading:
-        st.markdown(f"**{block.heading}**")
-    for paragraph in block.paragraphs:
-        st.write(paragraph)
-    if block.formula:
-        st.latex(block.formula)
-    if not block.visual:
-        return
-    renderer = VISUAL_RENDERERS.get(block.visual)
-    if renderer is None:
-        raise KeyError(f"no diagram named {block.visual}")
-    renderer(snapshot)
-
-
-def _render_exercise(exercise: Exercise, exercise_id: str) -> None:
     with st.container(border=True):
-        st.markdown("**Exercise**")
-        st.markdown("What to do")
-        st.write(exercise.instructions)
-        st.markdown("Leave at the defaults")
-        st.write(keep_sentence(exercise.changed))
-        st.markdown("What to look for")
-        st.write(exercise.look_for)
-        st.markdown("Check")
-        st.write(exercise.question)
-        with st.popover("Show the check"):
-            st.write(exercise.answer)
-        widget_key = f"done-{exercise_id}"
-        if widget_key not in st.session_state:
-            st.session_state[widget_key] = exercise_id in _exercise_done()
-        st.checkbox("Mark this exercise done", key=widget_key)
+        _render_block(section.investigation, snapshot, prefix="In the lab · ")
+    st.checkbox(
+        "Mark explored",
+        key=f"done-{section.key}",
+        value=section.key in _explored(),
+        on_change=_mark_explored,
+        args=(section.key,),
+    )
 
 
-def _show(figure: Figure) -> None:
+def _render_block(block: Block, snapshot: LabSnapshot, *, prefix: str = "") -> None:
+    st.markdown(f"##### {prefix}{block.heading}")
+    for paragraph in block.paragraphs:
+        st.markdown(paragraph)
+    if block.visual:
+        try:
+            VISUAL_RENDERERS[block.visual](snapshot)
+        except UserFacingError as exc:
+            st.error(str(exc))
+
+
+def _show(figure: Figure, description: str) -> None:
+    width = round(figure.get_figwidth() * figure.dpi)
     try:
-        st.pyplot(figure)
+        if "alt" in inspect.signature(st.pyplot).parameters:
+            st.pyplot(figure, width=width, alt=description)
+        else:
+            st.pyplot(figure, width=width)
     finally:
         plt.close(figure)
+    st.caption(description)
 
 
-def _teaching_image():
-    cached = st.session_state.get("_teaching_circle")
-    if cached is not None:
-        return cached
-    image = prepare_image(make_shape_dataset()[0].images[0])
-    st.session_state["_teaching_circle"] = image
-    return image
-
-
-def _triangle_image():
-    cached = st.session_state.get("_teaching_triangle")
-    if cached is not None:
-        return cached
-    image = prepare_image(make_shape_dataset()[2].images[0])
-    st.session_state["_teaching_triangle"] = image
-    return image
-
-
-def _eye(_snapshot: LabSnapshot) -> None:
-    _show(plot_eye(_triangle_image()))
-    st.caption(
-        "A schematic, not to scale: the real picture on the retina is far smaller. One of "
-        "the built-in triangle drawings stands in for the scene. Rays from its top and bottom "
-        "edges bend most at the cornea and a little more at the lens, then meet on the retina "
-        "upside down and reversed left to right."
-    )
-
-
-def _retina(_snapshot: LabSnapshot) -> None:
-    _show(plot_retina())
-    st.caption(
-        "A simplified schematic, not to scale. Light crosses the inner layers to reach the "
-        "photoreceptors at the back; signals travel the other way. At the fovea the inner "
-        "layers are pushed aside, which forms the pit. Each foveal cone has output cells of "
-        "its own, drawn as one path here but really an ON path and an OFF path. Farther out, "
-        "rods and cones are interleaved, not grouped as drawn, and rod signals reach ganglion "
-        "cells by way of amacrine cells. The tick marks stand for pulses; they are not a "
-        "recording."
-    )
-
-
-def _channels(_snapshot: LabSnapshot) -> None:
-    image = _teaching_image()
-    _show(plot_channel_planes(image))
-    crop, origin = interesting_crop(image, 8)
-    _show(plot_number_grid(crop))
-    st.caption(
-        f"An 8×8 patch of the red channel, top-left at row {origin[0]}, "
-        f"column {origin[1]} of the resized drawing. The numbers are 0–255, "
-        "before scaling and normalization."
-    )
-
-
-def _tensor(_snapshot: LabSnapshot) -> None:
-    _show(plot_batch_layout(IMAGE_SIZE))
-
-
-def _normalize(_snapshot: LabSnapshot) -> None:
-    image = _teaching_image()
-    crop, origin = interesting_crop(image, 8)
-    index = int(
-        st.slider("Pixel in the 8×8 patch", min_value=0, max_value=63, value=0, key="norm-pixel")
-    )
-    row, column = divmod(index, 8)
-    rgb = crop[row][column]
-    unit, normalized = pixel_pipeline(rgb)
-    scaled, shifted = plot_normalization(rgb, unit, normalized)
-    _show(scaled)
-    _show(shifted)
-    st.caption(
-        f"This pixel is row {origin[0] + row}, column {origin[1] + column}. "
-        f"ImageNet mean {IMAGENET_MEAN}. ImageNet standard deviation {IMAGENET_STD}."
-    )
-
-
-def _neuron(_snapshot: LabSnapshot) -> None:
-    bias = float(
-        st.slider(
-            "Bias",
-            min_value=-1.0,
-            max_value=1.0,
-            value=float(NEURON_BIAS),
-            step=0.1,
-            key="neuron-bias",
-        )
-    )
-    _show(plot_neuron(NEURON_INPUTS, NEURON_WEIGHTS, bias))
-    parts, total = neuron(NEURON_INPUTS, NEURON_WEIGHTS, bias)
-    pretty = ", ".join(f"{value:.2f}" for value in parts)
-    st.caption(
-        f"Inputs {NEURON_INPUTS}, weights {NEURON_WEIGHTS}. Products: {pretty}. Output {total:.2f}."
-    )
-
-
-def _final_layer(snapshot: LabSnapshot) -> None:
-    analysis = resnet18_structure(snapshot.class_count)
-    if analysis.final_in_features is None or analysis.final_out_features is None:
-        st.error("This model has no final linear layer to describe.")
-        return
-    weights = analysis.final_in_features * analysis.final_out_features
-    head = weights + analysis.final_out_features
-    trainable, total = architecture_parameter_counts(snapshot.class_count, snapshot.mode.value)
-    st.markdown(
-        f"Final layer, read from this ResNet: **{analysis.final_in_features}** inputs, "
-        f"**{analysis.final_out_features}** scores, **{head:,}** parameters "
-        f"({analysis.final_in_features} × {analysis.final_out_features} weights "
-        f"+ {analysis.final_out_features} biases)."
-    )
-    st.caption(
-        f"Sidebar mode is {snapshot.mode.title}: {trainable:,} trainable of {total:,}, "
-        f"for {snapshot.class_count} classes. Built-in shapes use 3 classes. "
-        "An upload uses however many classes are on the form."
-    )
-
-
-def _softmax(_snapshot: LabSnapshot) -> None:
-    columns = st.columns(3)
-    scores = tuple(
-        float(
-            columns[index].slider(
-                f"Score {index + 1}",
-                min_value=-5.0,
-                max_value=5.0,
-                value=value,
-                step=0.1,
-                key=f"softmax-{index}",
-            )
-        )
-        for index, value in enumerate((2.0, 0.5, -1.0))
-    )
-    _show(plot_softmax(scores))
-    shares = softmax(scores)
-    listed = ", ".join(f"{share:.1%}" for share in shares)
-    st.caption(f"Shares: {listed}. Sum {sum(shares):.3f}.")
-
-
-def _loss(_snapshot: LabSnapshot) -> None:
-    _show(plot_cross_entropy())
-
-
-def _descent(_snapshot: LabSnapshot) -> None:
-    step = float(
-        st.select_slider(
-            "Toy step size",
-            options=[0.05, 0.10, 0.25, 0.50, 1.00],
-            value=0.10,
-            key="toy-step",
-        )
-    )
-    _show(plot_descent(step))
-    st.caption(
-        "The dot starts at weight −1. The bottom of the bowl is weight 2. "
-        "This slider does not change the learning rate in the sidebar, and the "
-        "update is plain gradient descent, not Adam."
-    )
-
-
-def _adam(_snapshot: LabSnapshot) -> None:
-    beta1, beta2, decay = adam_step_defaults()
-    st.caption(
-        f"A stock Adam in this installation uses beta1 {beta1:g}, beta2 {beta2:g}, "
-        f"and weight decay {decay:g}. The sidebar changes the learning rate and "
-        "leaves the rest of Adam at those defaults."
-    )
-
-
-def _convolution(_snapshot: LabSnapshot) -> None:
-    grid = grayscale(_teaching_image(), 28)
-    limit = len(grid) - len(VERTICAL_EDGE)
-    top = int(st.slider("Window row", min_value=0, max_value=limit, value=8, key="conv-row"))
-    left = int(st.slider("Window column", min_value=0, max_value=limit, value=8, key="conv-col"))
-    _show(plot_convolution(grid, top, left))
-    st.caption(
-        "A hand-built Sobel filter on one built-in drawing, reduced to a 28×28 "
-        "luminance grid. The filter is not a weight from the network."
-    )
-
-
-def _residual(_snapshot: LabSnapshot) -> None:
-    _show(plot_residual())
-
-
-def _stages(snapshot: LabSnapshot) -> None:
-    analysis = analysis_for_mode(snapshot.class_count, snapshot.mode, 1)
-    shapes = dict(analysis.group_shapes)
-    labels, values = _groups(analysis.group_parameters, shapes)
-    _show(
-        plot_bars(
-            labels,
-            values,
-            xlabel="Parameters",
-            title="Parameters in each part of this ResNet-18",
-        )
-    )
-    mac_labels, mac_values = _groups(analysis.macs_by_group, shapes)
-    _show(
-        plot_bars(
-            mac_labels,
-            mac_values,
-            xlabel="Multiply-adds for one image",
-            title="Forward multiply-adds by part",
-            color=VAL_COLOR,
-        )
-    )
-    if analysis.stem_kernel is not None:
-        st.caption(
-            f"First convolution, read from the model: kernel {analysis.stem_kernel[0]}×"
-            f"{analysis.stem_kernel[1]}, stride {analysis.stem_stride}, padding "
-            f"{analysis.stem_padding}, {analysis.stem_in_channels} input channels, "
-            f"{analysis.stem_out_channels} filters. One image is "
-            f"{format_count(analysis.macs)} multiply-adds "
-            f"({format_count(analysis.flops)} FLOPs, two per multiply-add)."
-        )
-    weight, caption = _filter_source(snapshot)
-    _show(plot_filter_tiles(display_filters(weight, 8)))
-    maps = conv1_feature_maps(weight, image_to_model_input(_teaching_image()))
-    chosen = maps[varying_indexes(maps, 8)]
-    _show(plot_feature_maps(chosen))
-    st.caption(caption)
-
-
-def _groups(
-    pairs: Sequence[tuple[str, int]],
-    shapes: dict[str, tuple[int, ...]],
-) -> tuple[list[str], list[int]]:
-    labels: list[str] = []
-    values: list[int] = []
-    for name, count in pairs:
-        if count <= 0:
-            continue
-        labels.append(group_label(name, shapes.get(name)))
-        values.append(count)
-    return labels, values
-
-
-def _filter_source(snapshot: LabSnapshot) -> tuple[torch.Tensor, str]:
-    trained = snapshot.trained
-    if trained is None or not hasattr(trained.model, "conv1"):
-        return novel_conv1_weight(), (
-            "No trained model yet. These are random first-layer filters from a seeded "
-            "From Scratch network, before any training. Each filter is scaled on its own "
-            "so the picture is visible; the network does not do that scaling. The "
-            "feature maps are this layer applied to a built-in circle. Train in "
-            "Pretrained mode and come back to see the ImageNet filters, which stay frozen."
-        )
-    weight = trained.model.conv1.weight.detach().float().cpu().clone()
-    if trained.mode is LearningMode.TRANSFER:
-        text = (
-            "First-layer filters from the selected Pretrained run. That layer came from "
-            "the ImageNet weights and this run did not update it. The feature maps are "
-            "that layer applied to a built-in circle, so the picture stays comparable. "
-            "Each filter is scaled on its own for display."
-        )
+def _picture(image: Image.Image, caption: str, description: str) -> None:
+    if "alt" in inspect.signature(st.image).parameters:
+        st.image(image, width=160, caption=caption, alt=description)
     else:
-        text = (
-            "First-layer filters from the selected From Scratch run. They started random. "
-            "The feature maps are that layer applied to a built-in circle. Each filter "
-            "is scaled on its own for display."
-        )
-    return weight, text
+        st.image(image, width=160, caption=caption)
 
 
-def _epoch_strip(snapshot: LabSnapshot) -> None:
-    split = split_dataset(make_shape_dataset(), snapshot.val_percent / 100, snapshot.seed)
-    try:
-        plan = resolve_batching(len(split.train_images), snapshot.batch_size, batchnorm=True)
-    except TrainingError as exc:
-        st.error(str(exc))
+def _light(_snapshot: LabSnapshot) -> None:
+    places = ("Top", "Middle", "Bottom")
+    spot = st.radio("Bright spot on the card", places, horizontal=True, key="light-spot")
+    position = places.index(spot)
+    counts = [2, 2, 2]
+    counts[2 - position] = 7
+    _show(
+        diagrams.plot_light(position, counts),
+        f"Illustration, not a recording. The spot lands at the {places[2 - position].lower()} "
+        f"of the retina. From top to bottom: {counts[0]}, {counts[1]} and {counts[2]} pulses. "
+        f"Total: {sum(counts)}.",
+    )
+
+
+def _tiles(_snapshot: LabSnapshot) -> None:
+    swaps = st.slider("Pairs of squares to trade", 0, 4, 0, key="tile-swaps")
+    display = st.radio("Show the grid as", ("Shades", "Numbers"), horizontal=True, key="tile-view")
+    cells = rearrange(swaps)
+    rows = [" ".join(str(v) for v in cells[i : i + 3]) for i in (0, 3, 6)]
+    shape = "The X is now a plus sign." if swaps == 4 else "The first grid is an X."
+    _show(
+        diagrams.plot_tiles(cells, display == "Numbers"),
+        f"{shape} Five dark squares and four light ones. The rows now read: {' / '.join(rows)}.",
+    )
+
+
+def _pixels(snapshot: LabSnapshot) -> None:
+    if not snapshot.shapes:
         return
+    # The last drawing is in the thumbnail strip at every class size.
+    drawings = {group.label: group.images[-1] for group in snapshot.shapes}
+    choice = st.radio("Drawing from Training", list(drawings), horizontal=True, key="pixel-shape")
+    image = prepare_image(drawings[choice])
+    patch, origin = interesting_crop(image, 8)
+    index = st.slider("Pixel in the little box", 1, 64, 1, key="pixel-index") - 1
+    row, col = divmod(index, 8)
+    red, green, blue = patch[row][col]
+    names = ["Red", "Green", "Blue"]
+    channels = st.multiselect("Colors to put back together", names, default=names, key="pixel-rgb")
+    showing = ", ".join(channels) or "no channels (black)"
+    changed = " The missing colors are set to zero in the copy." if len(channels) < 3 else ""
     _show(
-        plot_epoch_strip(
-            len(split.train_images),
-            snapshot.batch_size,
-            drop_last=plan.drop_last,
-        )
-    )
-    extra = plan.note or "Every training image is in a batch of at least two."
-    st.caption(
-        f"Built-in shapes, seed {snapshot.seed}, holdout {snapshot.val_percent}%: "
-        f"{len(split.train_images)} training images, {len(split.val_images)} validation. "
-        f"{describe_split(split)}. {extra}"
+        diagrams.plot_pixel(image, origin, index, channels),
+        f"Last {choice} in the strip. Row {origin[0] + row + 1}, column {origin[1] + col + 1}: "
+        f"red {red}, green {green}, blue {blue}, before the lab rescales the numbers. "
+        f"Showing {showing}.{changed}",
     )
 
 
-def _overfit(_snapshot: LabSnapshot) -> None:
-    _show(plot_overfit_sketch())
-    st.caption("Invented curves, to show the shape. The measured curves are in the training lab.")
-
-
-def _modes(snapshot: LabSnapshot) -> None:
-    counts = {
-        mode: architecture_parameter_counts(snapshot.class_count, mode.value)
-        for mode in (LearningMode.TRANSFER, LearningMode.NOVEL)
-    }
-    total = counts[LearningMode.NOVEL][1]
-    labels = [mode.title for mode in counts]
-    percents = [100.0 * trainable / total for trainable, _total in counts.values()]
+def _messages(_snapshot: LabSnapshot) -> None:
+    first = st.slider("Pulses in the first message", 0, 7, 3, key="pulses")
+    response = first + 2 - 1
     _show(
-        plot_bars(
-            labels,
-            percents,
-            xlabel="Percent of parameters that receive gradients",
-            title=f"What is allowed to learn, {snapshot.class_count} classes",
-        )
-    )
-    for mode, (trainable, overall) in counts.items():
-        marker = "Sidebar" if mode is snapshot.mode else "The other mode"
-        st.caption(f"{marker}, {mode.title}: {trainable:,} trainable of {overall:,}.")
-
-
-def _batchnorm(_snapshot: LabSnapshot) -> None:
-    state = torch.get_rng_state()
-    try:
-        momentum = float(nn.BatchNorm2d(1).momentum or 0.0)
-    finally:
-        torch.set_rng_state(state)
-    left, right = st.columns(2)
-    with left, st.container(border=True):
-        st.markdown("**Pretrained**")
-        st.write(
-            "BatchNorm stays in evaluation. The stored ImageNet mean and variance "
-            "are what every batch uses, and they are not updated."
-        )
-    with right, st.container(border=True):
-        st.markdown("**From Scratch**")
-        st.write(
-            "BatchNorm trains with the batches. After each epoch the stored mean and "
-            "variance are recomputed from the training images. That pass does not "
-            "change the weights."
-        )
-    st.caption(
-        f"PyTorch's BatchNorm momentum defaults to {momentum:g} in this installation. "
-        "On a handful of images that default barely moves the stored averages, which "
-        "is why From Scratch mode recomputes them."
+        diagrams.plot_messages((first, 2, 1), response),
+        f"First message: {first} pulses. Second: 2. Third: 1, holding the cell back. "
+        f"The cell sends {response} in this sketch. Real cells don't simply count and subtract.",
     )
 
 
-def _evaluation(snapshot: LabSnapshot) -> None:
-    figure = plot_confusion(TOY_CONFUSION, TOY_NAMES)
-    figure.axes[0].set_title("Reading practice — not a run")
-    _show(figure)
-    for line in confusion_reading(TOY_CONFUSION, TOY_NAMES):
-        st.write(line)
-    st.caption(
-        "Those counts were chosen so the arithmetic is easy. They are not a result from the lab."
+def _influence(_snapshot: LabSnapshot) -> None:
+    weight = st.slider("Weight of the middle input", -2, 2, 1, key="middle-weight")
+    inputs = (3, 2, 1)
+    weights = (1, weight, -1)
+    parts, total = neuron(inputs, weights, 0)
+    _show(
+        diagrams.plot_neuron(inputs, weights, 0),
+        f"Inputs: 3, 2 and 1. The middle input contributes 2 × {weight} = {parts[1]:g}. "
+        f"The first adds 3 and the last takes away 1. Score: {total:g}.",
     )
+
+
+def _saved_picture(trained: TrainedRun, key: str) -> tuple[Image.Image, str]:
+    pictures = trained.val_images
+    number = 1
+    if len(pictures) > 1:
+        number = st.slider(
+            "Picture set aside during training", 1, len(pictures), 1, key=f"{key}-{trained.run_id}"
+        )
+    # split_dataset keeps the pictures in class order. Each row counts one class.
+    ends = accumulate(sum(row) for row in trained.result.confusion)
+    label = next(name for name, end in zip(trained.class_names, ends, strict=True) if number <= end)
+    return prepare_image(pictures[number - 1]), label
+
+
+def _decision(snapshot: LabSnapshot) -> None:
+    trained = snapshot.trained
+    if trained is None or not trained.val_images:
+        return
+    image, label = _saved_picture(trained, "decision-image")
+    decision = inspect_decision(trained.model, image)
+    names = trained.class_names
+    winner = names[decision.winner]
+    _picture(image, f"Labeled {label} · Run {trained.run_id} chose {winner}", f"Picture of {label}")
+    direction = "added to" if decision.contribution >= 0 else "taken from"
+    st.write(
+        f"On this picture, connection {decision.connection + 1} had the biggest effect on "
+        f"the score for {winner}: {abs(decision.contribution):.3f} {direction} the score."
+    )
+    percent = st.slider("Strength to keep (%)", 0, 100, 100, key="strength")
+    changed = decision.with_strength(percent / 100)
+    st.table(
+        {
+            "Name": names,
+            "Original score": [f"{value:.3f}" for value in decision.scores],
+            f"At {percent}% strength": [f"{value:.3f}" for value in changed],
+        }
+    )
+    st.caption(f"Original choice: {winner}. With this change: {names[int(changed.argmax())]}.")
+
+
+def _drawings(snapshot: LabSnapshot) -> Sequence[LabeledImages]:
+    return snapshot.shapes or make_shape_dataset(BUILTIN_CLASS_SIZES["Small"])
+
+
+def _window(snapshot: LabSnapshot) -> None:
+    image = _drawings(snapshot)[0].images[0]
+    center = st.slider("Move the opening across the card (%)", 0, 100, 25, key="window-center")
+    width = st.slider("Width of the opening (%)", 4, 100, 16, key="window-size")
+    size = round(image.width * width / 100)
+    left = min(image.width - size, max(0, round(image.width * center / 100) - size // 2))
+    top = (image.height - size) // 2
+    box = (left, top, left + size, top + size)
+    if width == 100:
+        detail = "Now the whole circle is visible."
+    else:
+        colors = image.crop(box).getcolors()
+        detail = "An edge crosses the opening." if colors and len(colors) > 1 else "Just one shade."
+    _show(diagrams.plot_window(image, box), f"{size} pixels across. {detail}")
+
+
+def _edge(_snapshot: LabSnapshot) -> None:
+    direction = st.radio("Edge", ("Upright", "Sideways"), horizontal=True, key="edge-direction")
+    left = st.slider("Move the window from left to right", 0, 9, 4, key="edge-position")
+    grid = [
+        [255 if (col if direction == "Upright" else row) >= 6 else 0 for col in range(12)]
+        for row in range(12)
+    ]
+    response = convolve_at(grid, VERTICAL_EDGE, 4, left)
+    _show(
+        diagrams.plot_edge(grid, 4, left),
+        f"Hand-built filter. At the ring: {'a strong response' if response else 'no response'}. "
+        "Dark marks show where the right side is brighter than the left.",
+    )
+
+
+def _map_location(response: torch.Tensor) -> str:
+    if response.max() == response.min():
+        return "the same response everywhere"
+    height, width = response.shape
+    y, x = divmod(int(response.argmax()), width)
+    row = ("top", "", "bottom")[3 * y // height]
+    col = ("left", "", "right")[3 * x // width]
+    where = f"{row} {col}".strip() or "center"
+    return f"brightest near the {where}"
+
+
+def _layers(snapshot: LabSnapshot) -> None:
+    trained = snapshot.trained
+    if trained is None or not trained.val_images:
+        return
+    image, label = _saved_picture(trained, "layer-image")
+    _, maps = observe(trained.model, image, "conv1", "layer2")
+    first = st.slider("Early filter", 1, len(maps["conv1"]), 1, key="early-filter") - 1
+    later = st.slider("Map in a later layer", 1, len(maps["layer2"]), 1, key="later-map") - 1
+    weights = trained.model.conv1.weight.detach()[first].cpu()
+    early_map = maps["conv1"][first]
+    later_map = maps["layer2"][later]
+    _show(
+        diagrams.plot_layers(image, weights, early_map, later_map),
+        f"Run {trained.run_id} ({trained.mode.title}), picture labeled {label}. "
+        f"Early filter {first + 1}: "
+        f"{_map_location(early_map)}. Later map {later + 1}: {_map_location(later_map)}. "
+        "The later layer combines many maps. Brightness is scaled separately in each picture.",
+    )
+
+
+def _throws(_snapshot: LabSnapshot) -> None:
+    choices = {"A quarter": 0.25, "The full miss": 1.0, "Twice the miss": 2.0}
+    choice = st.radio(
+        "How much of the miss to correct", list(choices), horizontal=True, key="throw"
+    )
+    landings = [4.0]
+    for _ in range(4):
+        last = landings[-1]
+        landings.append(last + (10 - last) * choices[choice])
+    distances = ", ".join(f"{distance:.1f}" for distance in landings)
+    _show(diagrams.plot_throws(landings), f"Illustration. Basket at 10 steps. Throws: {distances}.")
+
+
+def _pass(snapshot: LabSnapshot) -> None:
+    split = split_dataset(_drawings(snapshot), snapshot.val_percent / 100, snapshot.seed)
+    count = len(split.train_images)
+    plan = resolve_batching(count, snapshot.batch_size, batchnorm=True)
+    kept = count - int(plan.drop_last)
+    batches = math.ceil(kept / plan.batch_size)
+    step = st.slider("Group in this pass", 1, batches, 1, key="batch-step") if batches > 1 else 1
+    order = list(range(count))
+    random.Random(snapshot.seed).shuffle(order)
+    start = (step - 1) * plan.batch_size
+    batch = order[start : min(kept, start + plan.batch_size)]
+    shown = [(split.train_images[i], split.class_names[split.train_labels[i]]) for i in batch[:4]]
+    labels = ", ".join(label for _, label in shown)
+    note = " One extra drawing sits out rather than form a group of one." if plan.drop_last else ""
+    _show(
+        diagrams.plot_batch(shown, split.val_images[0]),
+        f"Example order. Group {step} of {batches}: {len(batch)} pictures, then one adjustment. "
+        f"Shown: {labels}. {kept} used this pass, {len(split.val_images)} set aside "
+        f"for validation.{note}",
+    )
+
+
+def _curves(snapshot: LabSnapshot) -> None:
     trained = snapshot.trained
     if trained is None:
-        st.info("Train in the lab and your confusion matrix will appear here.")
         return
-    st.markdown("**Selected training run**")
-    names = trained.class_names
-    confusion = trained.result.confusion
-    _show(plot_confusion(confusion, names))
-    for line in confusion_reading(confusion, names):
-        st.write(line)
-
-
-def _hardware(snapshot: LabSnapshot) -> None:
-    analysis = _cost(snapshot)
-    st.markdown(
-        f"**{format_count(analysis.macs)}** multiply-adds in one forward pass, "
-        f"which is **{format_count(analysis.flops)}** FLOPs when each multiply-add "
-        f"counts as two. Batch {analysis.batch}, {snapshot.class_count} classes, "
-        f"{snapshot.mode.title}."
+    history = trained.result.history
+    st.write(f"Run {trained.run_id} · Average loss for each pass")
+    st.table(
+        {
+            "Pass": [row.epoch for row in history],
+            "Training": [f"{row.train_loss:.3f}" for row in history],
+            "Validation": [f"{row.val_loss:.3f}" for row in history],
+        }
     )
-    labels = [
-        "Parameters",
-        "Gradients",
-        "Adam moments",
-        "Buffers",
-        "Forward outputs (parts list)",
-    ]
-    values = [
-        analysis.parameter_bytes,
-        analysis.gradient_bytes,
-        analysis.adam_bytes,
-        analysis.buffer_bytes,
-        analysis.output_bytes_total,
-    ]
-    _show(plot_memory_parts(labels, values, parts_list=(False, False, False, False, True)))
-    st.caption(
-        "The blue bars are sizes of tensors that exist for the whole step. The orange "
-        "bar adds up forward outputs that are not all stored at once."
-    )
-    kinds = ", ".join(
-        f"{name} {format_bytes(size)}" for name, size in analysis.output_bytes_by_kind
-    )
-    st.caption(f"Forward outputs by layer type: {kinds}.")
-    with st.popover("What these counts include"):
-        for note in MEASURE_NOTES:
-            st.write(note)
 
 
-def _devices(snapshot: LabSnapshot) -> None:
-    st.write(f"Training device in the sidebar: {snapshot.device_label}.")
-    render_run_log(snapshot.training_records)
-    if any(item.peak_memory_bytes for item in snapshot.training_records):
-        st.caption(
-            "CUDA peak is the allocator's high-water mark on the training side of the "
-            "epoch, including a From Scratch BatchNorm refresh and not the validation pass. "
-            "CPU and MPS runs leave that cell empty."
+def _views(snapshot: LabSnapshot) -> None:
+    drawings = _drawings(snapshot)[2].images
+    index = augmentation_demo_index(drawings)
+    image = drawings[index]
+    view = st.slider("View of the same triangle", 1, 6, 1, key="triangle-view")
+    changed = preview_augmentations(image, 6, snapshot.seed)[view - 1]
+    others = [i for i in range(len(drawings)) if i != index]
+    other = others[(view - 1) % len(others)]
+    _show(
+        diagrams.plot_views(image, changed, drawings[other]),
+        f"Drawing {index + 1}, a flip or turn of that same drawing, and a separate "
+        f"drawing (number {other + 1}). All three triangles are green.",
+    )
+
+
+def _holdout(snapshot: LabSnapshot) -> None:
+    trained = snapshot.trained
+    if trained is None:
+        return
+    matrix = trained.result.confusion
+    correct = sum(row[i] for i, row in enumerate(matrix))
+    total = sum(sum(row) for row in matrix)
+    st.write(
+        f"Run {trained.run_id} got {correct} of {total} validation pictures right "
+        f"({correct / total:.1%}). The fresh pictures in Testing have their own score."
+    )
+
+
+def _color(snapshot: LabSnapshot) -> None:
+    trained = snapshot.trained
+    if trained is None or snapshot.trained_source != "shapes":
+        return
+    groups = select_test_groups(
+        make_shape_test_candidates(4), trained.image_fingerprints, images_per_class=1
+    )
+    if not all(group.images for group in groups):
+        st.error("No unused drawing is available for this comparison.")
+        return
+    labels = [group.label for group in groups]
+    shape = st.radio("Drawing to try", labels, horizontal=True, key="recolor")
+    index = labels.index(shape)
+    original = groups[index].images[0]
+    next_index = (index + 1) % len(groups)
+    changed = recolor_shape(original, groups[next_index].images[0])
+    colors = ("red", "blue", "green")
+    st.write(f"Run {trained.run_id} · Same {shape}, different colors")
+    for column, drawing, color in zip(
+        st.columns(2), (original, changed), (colors[index], colors[next_index]), strict=True
+    ):
+        scores, _ = observe(trained.model, drawing)
+        with column:
+            _picture(drawing, f"{color.capitalize()} {shape}", f"A {color} {shape} on light gray")
+            st.write(f"Choice: **{trained.class_names[int(scores.argmax())]}**")
+            st.caption(
+                "Scores: "
+                + ", ".join(
+                    f"{label} {score:.2f}"
+                    for label, score in zip(trained.class_names, scores, strict=True)
+                )
+            )
+
+
+def _sightings(_snapshot: LabSnapshot) -> None:
+    moments = ("Childhood", "Years later", "A friend's tip")
+    choice = st.radio("Follow the sightings", moments, horizontal=True, key="bird-story")
+    stage = moments.index(choice)
+    _show(
+        diagrams.plot_sightings(stage),
+        (
+            "One bird sits on a branch. Another has its wings out. Both have beaks and tails.",
+            "Two brown birds perch side by side. Their outlines are almost identical.",
+            "The new visitor has a pale stripe just above its eye.",
+        )[stage],
+    )
+
+
+def _modes(_snapshot: LabSnapshot) -> None:
+    counts = {mode: architecture_parameter_counts(3, mode.value) for mode in LearningMode}
+    adjustable, total = counts[LearningMode.TRANSFER]
+    _show(
+        diagrams.plot_modes(),
+        f"For three names, both networks use {total:,} numbers called parameters. "
+        f"Pretrained adjusts {adjustable:,} of them. From Scratch can adjust all "
+        f"{counts[LearningMode.NOVEL][0]:,}. The boxes aren't drawn to scale.",
+    )
+
+
+def _latest(snapshot: LabSnapshot) -> None:
+    runs = snapshot.latest_runs[:2]
+    if len(runs) < 2:
+        return
+    _show(
+        diagrams.plot_latest(runs),
+        "Each point marks the end of a pass. The clock adds up training and validation "
+        "time only, so the whole wait can be longer.",
+    )
+    passes = max(len(run.history) for run in runs)
+    rows = {"Pass": [str(i + 1) for i in range(passes)]}
+    for run in runs:
+        rows[run.label] = [
+            f"{seconds:.2f} s · {row.val_accuracy:.1%}"
+            for seconds, row in zip(run.seconds, run.history, strict=True)
+        ] + ["—"] * (passes - len(run.history))
+    st.table(rows)
+
+
+def _shares(_snapshot: LabSnapshot) -> None:
+    scores = tuple(
+        column.slider(name, -5.0, 5.0, initial, 0.1, key=f"softmax-{index}")
+        for index, (column, name, initial) in enumerate(
+            zip(st.columns(3), TOY_NAMES, (2.0, 0.5, -1.0), strict=True)
         )
+    )
+    shares = softmax(scores)
+    listed = ", ".join(f"{name} {share:.1%}" for name, share in zip(TOY_NAMES, shares, strict=True))
+    _show(diagrams.plot_softmax(scores), f"Made-up scores. The three shares are: {listed}.")
+
+
+def _mistakes(snapshot: LabSnapshot) -> None:
+    trained = snapshot.trained
+    if trained is None:
+        names, matrix = TOY_NAMES, TOY_CONFUSION
+        title = "Example only · made-up results"
+    else:
+        names, matrix = trained.class_names, trained.result.confusion
+        title = f"Run {trained.run_id} · Validation"
+    label = st.selectbox("Read a row", names, key="matrix-row")
+    index = names.index(label)
+    row = matrix[index]
+    figure = plot_confusion(matrix, names)
+    figure.axes[0].set_title(title)
+    figure.axes[0].axhspan(index - 0.5, index + 0.5, fill=False, edgecolor="#17202A", lw=2)
+    total = sum(row)
+    mistakes = ", ".join(
+        f"{count} called {name}"
+        for count, name in zip(row, names, strict=True)
+        if count and name != label
+    )
+    reading = f"{row[index]} of {total} correct ({row[index] / total:.0%}). "
+    reading += f"Mix-ups: {mistakes}." if mistakes else "No mistakes in this row."
+    _show(figure, f"{title}. Pictures labeled {label}: {reading}")
+
+
+def _memory(snapshot: LabSnapshot) -> None:
+    analysis = analysis_for_mode(snapshot.class_count, snapshot.mode, snapshot.batch_size)
+    weights, outputs = analysis.parameter_bytes, analysis.output_bytes_total
+    _show(
+        diagrams.plot_memory_parts(weights, outputs),
+        f"Batch of {analysis.batch}. Weights: {weights / 1024**2:.1f} MiB. "
+        f"Results from the layers: {outputs / 1024**2:.1f} MiB in all. "
+        "They aren't all kept at once, so this isn't a reading of peak memory.",
+    )
+
+
+def timing_columns(records: Sequence[RunRecord]) -> dict[str, Sequence[str | int | float]]:
+    timing: dict[str, Sequence[str | int | float]] = {
+        "Mode": [item.mode for item in records],
+        "Batch": [item.batch_size for item in records],
+        "Device": [item.device_label for item in records],
+        "Train s/epoch": [_seconds(item.mean_train_seconds) for item in records],
+        "Val s/epoch": [_seconds(item.mean_val_seconds) for item in records],
+        "Images/s": [_rate(item.images_per_second) for item in records],
+    }
+    if any(item.peak_memory_bytes for item in records):
+        timing["CUDA peak"] = [
+            format_bytes(item.peak_memory_bytes) if item.peak_memory_bytes else "—"
+            for item in records
+        ]
+    return timing
+
+
+def _timing(snapshot: LabSnapshot) -> None:
+    if not snapshot.training_records:
+        return
+    st.table(timing_columns(snapshot.training_records))
+    st.caption(
+        "Newest run first. Train and Val give the average seconds for one training "
+        "and one validation pass. Images/s counts training pictures per second."
+    )
+    if any(item.peak_memory_bytes for item in snapshot.training_records):
+        st.caption("CUDA peak is memory measured during training on an NVIDIA GPU.")
 
 
 def _render_verification(exported: Export) -> None:
-    """Show the held-out comparison for the selected package."""
     if exported.verification is not None:
         result = exported.verification
         st.write(
-            f"Against float32 PyTorch on {result.image_count} validation images: "
-            f"top-1 agreement {result.top1_agreement:.1%}; "
-            f"max absolute probability difference {result.max_abs_difference:.6g}."
+            f"Compared with float32 PyTorch on {result.image_count} validation pictures: "
+            f"{result.top1_agreement:.1%} got the same name. "
+            f"The largest change in a share was {result.max_abs_difference:.6g}."
         )
     if exported.verification_error is not None:
         st.error(f"Could not verify the Core ML model: {exported.verification_error}")
@@ -760,26 +663,20 @@ def _prepare_coreml(trained: TrainedRun, precision: Precision) -> Export | None:
     try:
         with st.spinner("Preparing the Core ML model..."):
             return export_model(trained.model, trained.class_names, trained.val_images, precision)
-    except Exception as exc:
+    except (RuntimeError, ValueError, OSError, TypeError) as exc:
         st.error(f"Could not convert the model to Core ML: {exc}")
         return None
 
 
 def _on_device(snapshot: LabSnapshot) -> None:
     trained = snapshot.trained
-    total = (
-        trained.result.total_parameters
-        if trained is not None
-        else resnet18_structure(snapshot.class_count).total_parameters
-    )
-    st.write(
-        f"{total:,} parameters: float32 weights take {format_bytes(total * 4)}; "
-        f"float16 weights take {format_bytes(total * 2)}. "
-        "Packages also contain metadata and other tensors."
-    )
     if trained is None:
-        st.info("Train a model to measure inference and compare Core ML precision.")
         return
+    total = trained.result.total_parameters
+    st.write(
+        f"Run {trained.run_id}. The weights alone take {format_bytes(total * 4)} at float32 "
+        f"and {format_bytes(total * 2)} at float16. A package holds more than the weights."
+    )
     precision = snapshot.precision
     backend = snapshot.inference_backend
     coreml = backend in COMPUTE_UNITS
@@ -809,14 +706,14 @@ def _on_device(snapshot: LabSnapshot) -> None:
         label = INFERENCE_LABELS[backend]
         runtime = f"Core ML {backend}" if coreml else "PyTorch"
         try:
-            with st.spinner("Measuring batch-one inference..."):
+            with st.spinner("Measuring on-device inference..."):
                 (timing,) = benchmark_export(
                     exported if coreml else None,
                     trained.model,
                     trained.val_images[0],
                     backends=(backend,),
                 )
-        except Exception as exc:
+        except (RuntimeError, ValueError, OSError) as exc:
             st.error(f"Could not measure inference: {exc}")
         else:
             row_precision = precision if coreml else "float32"
@@ -839,14 +736,9 @@ def _on_device(snapshot: LabSnapshot) -> None:
         table["Error"] = [timing.error or "" for *_rest, timing in rows]
     st.table(table)
     st.caption(
-        f"Batch 1, {WARMUP_RUNS} warmup runs, {MEASURE_RUNS} measured runs per row. "
-        "One device runs on PyTorch; a combination runs on Core ML, which may use the "
-        "selected units but chooses where each layer runs. More hardware is not always faster."
+        f"One picture, {WARMUP_RUNS} warmup runs, then {MEASURE_RUNS} timed runs per row. "
+        "Median ms is the middle time in milliseconds."
     )
-
-
-def _cost(snapshot: LabSnapshot) -> Analysis:
-    return analysis_for_mode(snapshot.class_count, snapshot.mode, snapshot.batch_size)
 
 
 def _seconds(value: float) -> str:
@@ -864,31 +756,31 @@ def _rate(value: float | None) -> str:
 
 
 VISUAL_RENDERERS = {
-    "eye": _eye,
-    "retina": _retina,
-    "channels": _channels,
-    "tensor": _tensor,
-    "normalize": _normalize,
-    "neuron": _neuron,
-    "final_layer": _final_layer,
-    "softmax": _softmax,
-    "loss": _loss,
-    "descent": _descent,
-    "adam": _adam,
-    "convolution": _convolution,
-    "residual": _residual,
-    "stages": _stages,
-    "epoch_strip": _epoch_strip,
-    "overfit": _overfit,
+    "light": _light,
+    "tiles": _tiles,
+    "pixels": _pixels,
+    "messages": _messages,
+    "influence": _influence,
+    "decision": _decision,
+    "window": _window,
+    "edge": _edge,
+    "layers": _layers,
+    "throws": _throws,
+    "pass": _pass,
+    "curves": _curves,
+    "views": _views,
+    "holdout": _holdout,
+    "color": _color,
+    "sightings": _sightings,
     "modes": _modes,
-    "batchnorm": _batchnorm,
-    "evaluation": _evaluation,
-    "hardware": _hardware,
-    "devices": _devices,
+    "latest": _latest,
+    "shares": _shares,
+    "mistakes": _mistakes,
+    "memory": _memory,
+    "timing": _timing,
     "on_device": _on_device,
 }
 
 
 def renderers_cover_the_lessons() -> bool:
-    """True when every diagram the curriculum names has a renderer."""
     return set(VISUAL_RENDERERS) == set(visual_names())

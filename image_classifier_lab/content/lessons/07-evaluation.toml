@@ -1,79 +1,69 @@
 key = "evaluation"
 number = 7
-short = "Scores"
-title = "Accuracy, confusion, and confidence"
-objectives = [
-  "Read accuracy, a confusion matrix, and per-class accuracy.",
-  "Explain what the softmax percent measures.",
-  "Notice what a tiny holdout can and cannot support.",
-]
+short = "Mistakes"
+title = "When perception goes wrong"
+question = "How can you be so sure it's your friend across the street and still be wrong?"
 
 [[blocks]]
-heading = "Accuracy is a fraction"
+heading = "The coat, the walk, the wrong person"
 paragraphs = [
   """\
-    Accuracy is the number of images labeled correctly divided by the number \
-    scored. The chart in the lab plots that fraction for the training images \
-    and for the holdout, on the same axis from 0 to 1. Per-class accuracy is \
-    the same fraction inside one row: of the held-out images of this class, \
-    how many the model called by the right name. A class with no images in the \
-    row would be undefined. This app's split never leaves a class out.""",
+    You spot a familiar coat and a familiar way of walking. You're halfway \
+    through a wave when the person turns around. Suddenly you have a much \
+    better clue. Until then, did you even consider that it might be a stranger?""",
+  """\
+    Our classifier always picks from a list. Think back to the scores for \
+    the three shapes. Move two scores close together, then give one a big \
+    lead. The lab turns the scores into shares that add up to 100%. It \
+    calls the winning share **confidence**.""",
+  """\
+    If circle gets 95%, that leaves 5% for the other names on the list. \
+    It doesn't mean we've measured a 95% chance that this picture shows \
+    a circle. To see how often the classifier is right, try a whole set \
+    of pictures whose names you know. The percentage it gets right is \
+    its **accuracy**.""",
 ]
+visual = "shares"
 
 [[blocks]]
-heading = "The grid shows which mix-ups happened"
+heading = "Which mistakes did it actually make?"
 paragraphs = [
   """\
-    A confusion matrix puts the true class on the rows and the predicted class \
-    on the columns. The diagonal is the images that were right. An \
-    off-diagonal cell is a particular mistake: that many images of the row's \
-    class were called the column's class. Accuracy collapses all of that into \
-    one fraction. The grid tells you whether the errors are spread out or all \
-    one kind of mix-up.""",
+    Suppose two classifiers each miss ten pictures. One misses a few of \
+    every kind. The other misses every bird. The same accuracy could hide \
+    a very different problem.""",
   """\
-    The first grid is made up, so you can practice the arithmetic on numbers \
-    that are not pretending to be a run. Under it, if you have trained, is the \
-    confusion matrix from the run selected in Training History.""",
+    Choose a run in **Training History**. In its **Confusion matrix**, \
+    follow one row across. These are the pictures set aside for validation. \
+    The row tells you what they really were. Each column tells you what \
+    the classifier called them. Compare the count with **Per-class accuracy**.""",
 ]
-visual = "evaluation"
+visual = "mistakes"
 
-[[blocks]]
-heading = "The percent is a share of the score"
+[investigation]
+heading = "What if the right name isn't on the list?"
 paragraphs = [
   """\
-    The percent next to a prediction is the softmax share of the winning \
-    class, from the lesson on the linear layer. It is a property of this \
-    image's scores across the classes you trained. It does not measure the \
-    chance that the label is right. A model trained on a few drawings can put \
-    99% of its share on the wrong class. The bar chart shows whether one class \
-    owns the share or the model is split.""",
+    Try the same photographs with two models: one taught to name shapes \
+    and one taught to name airplanes, automobiles and birds. If you need \
+    a model, train on **Small** using **Built-in shapes** or **Built-in \
+    images**. The photos may need a first download.""",
   """\
-    On two held-out images, 100% per-class accuracy means those two drawings \
-    were labeled correctly. It is a demonstration of the measurement, and a \
-    weak claim about the next photograph.""",
+    Select the shapes run in **Training History**. In **Testing**, choose \
+    **Built-in images** and click **Test images**. In Results, pick \
+    **bird** under **Class**. Compare **Class expected**, **Class \
+    predicted** and **Confidence** for one bird.""",
+  """\
+    Now select the photo run, test again and find the same bird. Switch \
+    between the two rows in **Testing History**. How does the winning \
+    share for this bird compare with **Test accuracy** for the whole set?""",
+  """\
+    The shapes model can't be right about a bird, however large or small \
+    its winning share. This isn't a fair contest between models. It's a \
+    way to see what happens when the right answer isn't even considered.""",
+  """\
+    Try **Upload images** in Testing with a picture of your own. Leave \
+    **Class expected** blank to get a prediction alone, or supply a name \
+    to count it toward test accuracy. These tests don't change the \
+    validation grid above.""",
 ]
-
-[exercise]
-changed = []
-instructions = """\
-  Use the built-in shapes at Small class size and leave the sidebar at its defaults. If \
-  the selected training run already matches that, read it. Otherwise train once. Read the \
-  confusion matrix and the per-class table. Then choose Built-in shapes in Testing \
-  and click Test images. These pictures are different from both the training and \
-  validation images. Try Built-in images with the same model to see what happens \
-  when the expected classes are ones it cannot predict."""
-look_for = """\
-  Which cells are off the diagonal, and how many validation images each \
-  percent in the table is made of. A perfect row on two images is those two \
-  images. Select a test picture and read the bar chart of shares next to \
-  the winning percent."""
-question = """\
-  The model assigns 95% to the wrong class. What is that 95%, and what is 100 \
-  minus 95 in this case?"""
-answer = """\
-  95% is the softmax share of the winning class among the classes you trained. \
-  It is not a measured chance that the label is right, and 100 minus 95 is not \
-  a measured error rate. It is the share left over for the other classes on \
-  this image. Use the bar chart to see whether that leftover is one close \
-  rival or many small shares, and use the confusion matrix to see which \
-  classes the model actually mixed up on the holdout."""
