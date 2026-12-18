@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 
 import streamlit as st
 
+from image_classifier_lab import __version__
+
 _BUILDS = (
     (
         "MACOS",
@@ -30,13 +32,17 @@ _BUILDS = (
     ),
 )
 _LOG = logging.getLogger(__name__)
+_RELEASE_DOWNLOAD = "https://github.com/jmamodeo/image-classifier-lab/releases/latest/download/"
+_PLATFORM_ZIP = {"MACOS": "macos", "WINDOWS": "windows", "LINUX": "linux"}
+
+
+def _published_url(platform: str) -> str:
+    return f"{_RELEASE_DOWNLOAD}image-classifier-lab-{__version__}-{_PLATFORM_ZIP[platform]}.zip"
 
 
 def _asset_url(platform: str) -> str | None:
     setting = f"IMAGE_CLASSIFIER_LAB_{platform}_DOWNLOAD_URL"
-    url = os.environ.get(setting, "").strip()
-    if not url:
-        return None
+    url = os.environ.get(setting, "").strip() or _published_url(platform)
     try:
         parsed = urlsplit(url)
         local_preview = (
