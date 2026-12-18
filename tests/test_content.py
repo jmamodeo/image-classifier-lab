@@ -11,7 +11,7 @@ import pytest
 
 from image_classifier_lab import curriculum, explanations
 from image_classifier_lab.content_files import CONTENT_DIR, fill, read_toml, read_toml_dir
-from image_classifier_lab.data import IMAGE_SIZE
+from image_classifier_lab.training import DEFAULT_LEARNING_RATE, LEARNING_RATES
 
 ROOT = Path(__file__).resolve().parents[1]
 PLACEHOLDER = re.compile(r"\{[a-z_]+\}")
@@ -22,13 +22,13 @@ def _fields(text: str) -> set[str]:
 
 
 def _texts(value: object) -> list[str]:
-    """Every string in a parsed content file, except formulas, which are LaTeX."""
+    """Every string in a parsed content file."""
     if isinstance(value, str):
         return [value]
     if isinstance(value, list):
         return [text for item in value for text in _texts(item)]
     if isinstance(value, dict):
-        return [text for key, item in value.items() if key != "formula" for text in _texts(item)]
+        return [text for item in value.values() for text in _texts(item)]
     return []
 
 
@@ -71,18 +71,11 @@ def test_rendered_text_has_no_placeholders_left() -> None:
         for text in (
             section.short,
             section.title,
-            *section.objectives,
-            *(block.heading for block in section.blocks),
-            *(paragraph for block in section.blocks for paragraph in block.paragraphs),
+            section.question,
             *(
                 part
-                for _key, exercise in section.exercise_items()
-                for part in (
-                    exercise.instructions,
-                    exercise.look_for,
-                    exercise.question,
-                    exercise.answer,
-                )
+                for block in (*section.blocks, section.investigation)
+                for part in (block.heading, *block.paragraphs)
             ),
         )
     ]
@@ -93,10 +86,9 @@ def test_rendered_text_has_no_placeholders_left() -> None:
     ]
     assert rendered
     assert not [text for text in rendered if PLACEHOLDER.search(text)]
-    tensor = next(
-        block for block in curriculum.SECTION_BY_KEY["images"].blocks if block.visual == "tensor"
-    )
-    assert f"3 × {IMAGE_SIZE} × {IMAGE_SIZE}" in tensor.paragraphs[0]
+    investigation = curriculum.SECTION_BY_KEY["learning"].investigation
+    for rate in (LEARNING_RATES[0], DEFAULT_LEARNING_RATE, LEARNING_RATES[-1]):
+        assert f"{rate:.4g}" in " ".join(investigation.paragraphs)
 
 
 def test_concept_bodies_join_paragraphs_with_blank_lines() -> None:

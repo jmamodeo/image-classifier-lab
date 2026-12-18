@@ -27,11 +27,42 @@ from image_classifier_lab.demos import (
     interesting_crop,
     neuron,
     pixel_pipeline,
+    rearrange,
+    recolor_shape,
     schematic_eye,
     softmax,
     toy_loss,
 )
-from image_classifier_lab.examples import make_shape_dataset
+from image_classifier_lab.examples import make_shape_dataset, make_shape_test_candidates
+
+
+def test_trading_places_changes_an_x_to_a_plus_using_the_same_numbers() -> None:
+    assert rearrange(0) == (9, 0, 9, 0, 9, 0, 9, 0, 9)
+    for step in range(1, 5):
+        before, after = rearrange(step - 1), rearrange(step)
+        assert sorted(before) == sorted(after)
+        assert sum(a != b for a, b in zip(before, after, strict=True)) == 2
+    assert rearrange(4) == (0, 9, 0, 9, 9, 9, 0, 9, 0)
+    with pytest.raises(ValueError, match="swaps"):
+        rearrange(5)
+
+
+def test_blue_circle_has_exactly_the_same_outline_and_background() -> None:
+    circles, squares, _ = make_shape_test_candidates(4)
+    original, sample = circles.images[0], squares.images[0]
+    before = original.tobytes(), sample.tobytes()
+    blue = recolor_shape(original, sample)
+    background = original.getpixel((0, 0))
+    ink = sample.getpixel((sample.width // 2, sample.height // 2))
+    assert ink != original.getpixel((original.width // 2, original.height // 2))
+    assert blue.size == original.size
+    for y in range(original.height):
+        for x in range(original.width):
+            expected = background if original.getpixel((x, y)) == background else ink
+            assert blue.getpixel((x, y)) == expected
+    assert (original.tobytes(), sample.tobytes()) == before
+    with pytest.raises(ValueError, match="background"):
+        recolor_shape(original, Image.new("RGB", (8, 8)))
 
 
 def test_pixel_pipeline_matches_the_tensor_the_model_sees() -> None:

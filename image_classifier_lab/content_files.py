@@ -2,7 +2,7 @@
 
 The lessons and the control explanations are TOML files inside the package.
 Numbers the code also uses appear in the text as named placeholders such as
-``{image_size}``; the modules that build the lessons fill them from the same
+``{default_learning_rate}``; the modules that build the lessons fill them from the same
 constants the training code reads, so the prose cannot drift from the code.
 """
 

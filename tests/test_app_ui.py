@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import urllib.error
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
@@ -193,6 +194,30 @@ def test_built_in_shapes_fill_the_same_class_cards(small_examples: None) -> None
     assert not any("Simple on purpose" in text for text in texts(app.caption))
     assert not any("held out to score the run" in text for text in texts(app.caption))
     assert not train_button(app).disabled
+
+
+def test_first_lesson_reads_pixels_from_the_visible_training_drawings_without_a_run() -> None:
+    app = new_app().run()
+    assert not app.multiselect
+    app.radio(key="source").set_value("shapes").run()
+    app.selectbox(key="training-class-size").set_value("Medium")
+    app.radio(key="pixel-shape").set_value("square")
+    app.multiselect(key="pixel-rgb").set_value(["Blue"]).run()
+    last_square = ui._cached_shape_image_groups()[1].images[
+        examples.BUILTIN_CLASS_SIZES["Medium"] - 1
+    ]
+    values = set()
+    for index in (1, 64):
+        app.slider(key="pixel-index").set_value(index).run()
+        assert not app.exception
+        description = next(text for text in texts(app.caption) if text.startswith("Last square"))
+        assert "Showing Blue." in description
+        row, col, red, green, blue = map(int, re.findall(r"\d+", description))
+        assert (red, green, blue) == last_square.getpixel((col - 1, row - 1))
+        values.add((red, green, blue))
+    assert len(values) == 2
+    assert ui.TRAINING_RUNS_KEY not in app.session_state
+    assert ui.TESTING_RUNS_KEY not in app.session_state
 
 
 def test_sidebar_outline_links_to_the_main_sections_in_order() -> None:
@@ -385,6 +410,62 @@ def test_training_adds_loss_and_confusion_figures(
     # The loss and accuracy figure, and the confusion matrix. Both apps show Lesson 1,
     # which draws the same figures with or without a run.
     assert len(images(trained_app)) - len(images(fresh)) == 2
+
+
+def test_lifetime_follows_newest_runs_not_selected_model_settings_or_tests(
+    trained_app: AppTest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (first,) = trained_app.session_state[ui.TRAINING_RUNS_KEY]
+    epoch = first.result.history[0]
+    second = replace(
+        first,
+        run_id=2,
+        inputs=ui.TrainingInputs("public", "Large", 300, 20, False),
+        device="mps",
+        result=replace(
+            first.result,
+            history=(
+                replace(epoch, val_accuracy=0.5, train_seconds=0.5, val_seconds=0.25),
+                replace(epoch, epoch=2, val_accuracy=0.8, train_seconds=1.0, val_seconds=0.25),
+            ),
+        ),
+    )
+    app = new_app()
+    app.session_state[ui.TRAINING_RUNS_KEY] = (second, first)
+    app.query_params["lesson"] = "transfer"
+    app.run()
+
+    def comparison():
+        assert not app.exception and not app.warning
+        return next(table.value for table in app.table if "Pass" in table.value.columns)
+
+    pair = comparison()
+    assert list(pair) == ["Pass", "Run 2 · From Scratch", "Run 1 · From Scratch"]
+    assert pair["Run 2 · From Scratch"].tolist() == ["0.75 s · 50.0%", "2.00 s · 80.0%"]
+    assert pair["Run 1 · From Scratch"].tolist()[1] == "—"
+
+    app.session_state["training-history-table-2"] = {"selection": {"rows": [1]}}
+    by_label(app.sidebar.number_input, "Batch size").set_value(8)
+    app.file_uploader(key="test-files-1").set_value(("probe.png", png(), "image/png")).run()
+    app.button(key="test_image").click().run()
+    assert app.session_state[ui.TESTING_RUNS_KEY][0].training_run_id == first.run_id
+    assert comparison().equals(pair)
+
+    app.button_group(key="lesson").set_value("convolutions").run()
+    assert any("Run 1 (From Scratch)" in text for text in texts(app.caption))
+    app.button_group(key="lesson").set_value("dynamics").run()
+    assert app.radio(key="recolor").value == "circle"
+    assert app.radio(key="source").value == "upload"
+    assert len(app.session_state[ui.TESTING_RUNS_KEY]) == 1
+    app.button_group(key="lesson").set_value("transfer").run()
+    assert comparison().equals(pair)
+
+    app.radio(key="source").set_value("shapes").run()
+    monkeypatch.setattr(ui, "train_classifier", lambda *_a, **_kw: (first.model, first.result))
+    train_button(app).click().run()
+    assert list(comparison()) == ["Pass", "Run 3 · Pretrained", "Run 2 · From Scratch"]
+    assert comparison()["Run 2 · From Scratch"].equals(pair["Run 2 · From Scratch"])
+    assert by_label(app.sidebar.number_input, "Batch size").value == 8
 
 
 def test_testing_requires_a_click_and_keeps_saved_results(trained_app: AppTest) -> None:

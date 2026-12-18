@@ -1,84 +1,63 @@
 key = "neuron"
 number = 2
 short = "Neuron"
-title = "A neuron and a linear layer"
-objectives = [
-  "Compute a weighted sum and add a bias.",
-  "Describe the final layer of this ResNet: one score per class.",
-  "Explain softmax as turning scores into shares that add to 1.",
-]
+title = "The artificial neuron"
+question = "When many cells send signals to one cell, do they all have the same say in what it does next?"
 
 [[blocks]]
-heading = "One neuron is a weighted sum"
+heading = "Many messages, one response"
 paragraphs = [
   """\
-    A neuron takes a list of inputs, multiplies each one by its own weight, \
-    adds those products, and adds one more number called the bias. A positive \
-    weight means that input pushes the result up. A negative weight pushes it \
-    down. A zero input contributes nothing, whatever its weight is. The \
-    picture uses a three-input example you can recompute by hand. Drag the \
-    bias and the total moves by exactly that amount.""",
+    You're about to catch that red ball. You need to pick it out from \
+    the grass and the fence behind it. No one point of light can tell you \
+    where the ball ends and the grass begins. Somewhere along the way, \
+    signals from different places have to meet.""",
+  """\
+    A nerve cell, or **neuron**, can receive signals from many other cells. \
+    Some make it more likely to send a pulse of its own. Others make it \
+    less likely. In this drawing, the first two encourage a response and \
+    the third holds it back. Try changing just the first message.""",
 ]
-visual = "neuron"
-formula = 'y = w_1 x_1 + w_2 x_2 + \cdots + w_n x_n + b'
+visual = "messages"
 
 [[blocks]]
-heading = "The last layer is many of those, one per class"
+heading = "What if the message stays the same?"
 paragraphs = [
   """\
-    This ResNet ends in a linear layer, which is one neuron per class, all of \
-    them reading the same inputs. Those inputs are what remains after the \
-    convolutions and a global average pool: one number per channel of the last \
-    stage. The layer's weights are a matrix with one row per class and one \
-    column per input, plus one bias per class. Its outputs are scores. A score \
-    may be negative. It is not yet a share of anything.""",
+    Think about the difference between how loudly someone speaks and how \
+    much their opinion matters to you. A quiet word from someone you trust \
+    can carry more weight than a shout.""",
   """\
-    The lines under the chart are read from this model, for the class count \
-    currently set in the lab. Pretrained mode trains this layer and freezes \
-    everything in front of it. From Scratch mode trains this layer too, and also \
-    trains the rest.""",
+    In an **artificial neuron**, the incoming numbers are the **inputs**. \
+    Each connection has a number called a **weight**. Multiply each input \
+    by its weight, then add up the results to get a score. If an input is \
+    2 and its weight is 2, it adds 4. A weight of zero leaves it out. A \
+    negative weight can pull the score down.""",
+  """\
+    Here the three inputs stay put. Change the weight of the middle one. \
+    This time the result is a score, not a count of pulses. It can even \
+    go below zero.""",
 ]
-visual = "final_layer"
+visual = "influence"
 
-[[blocks]]
-heading = "Softmax turns scores into shares"
+[investigation]
+heading = "How much difference can one connection make?"
 paragraphs = [
   """\
-    Softmax takes the exponential of each score and divides by the sum of \
-    those exponentials. Every share is positive, and the shares add to 1, so \
-    they can be drawn as percents. The largest score gets the largest share. \
-    How large depends on the gaps: two equal scores split their part of the \
-    pie, and one score far above the others takes almost all of it.""",
+    In **Training**, choose **Built-in shapes** and **Small**. Leave \
+    **Learning mode** on **Pretrained** and click **Train model**. The \
+    first run may need to download a model. The lab uses the names beside \
+    the drawings to teach it, keeping a few drawings aside to try afterward.""",
   """\
-    The implementation subtracts the largest score before the exponential. \
-    That keeps the math from overflowing, and it does not change the shares. \
-    Move the sliders and watch the shares move. The percent beside a \
-    prediction, later, is the winning share from this same function.""",
+    Come back here to see one of those drawings. In the classifier, groups \
+    of artificial neurons pass numbers to one another. Together they form \
+    a **neural network**. The last group gives each possible name a score. \
+    Its neurons get the same inputs from the group before them, but give \
+    those inputs different weights. Each score can also start a little \
+    above or below zero. The highest score wins.""",
+  """\
+    Turn down one connection to the winning name. Does the score go down \
+    or up? Restore the connection, then try another drawing. This change \
+    is just on paper. Your saved model stays as it was.""",
 ]
-visual = "softmax"
-formula = '\mathrm{share}_i = e^{z_i} \big/ \sum_j e^{z_j}'
-
-[exercise]
-changed = ["mode"]
-instructions = """\
-  Stay on Built-in shapes. Change only Learning mode, from Pretrained to From Scratch \
-  and back, and read this lesson's final-layer parameter counts and mode caption. \
-  You do not need to press Train."""
-look_for = """\
-  The total parameter count is the same for both modes. Pretrained's trainable \
-  count is only the new final layer. From Scratch's trainable count equals the total. \
-  The final-layer arithmetic in this section should match Pretrained's trainable \
-  count for the class count you are looking at (three, for the built-in \
-  shapes)."""
-question = """\
-  Pretrained's trainable count equals (inputs × classes) + classes. Where do the \
-  inputs come from, and why is the rest of the network missing from that \
-  count?"""
-answer = """\
-  The convolutions end in a global average pool that leaves one number per \
-  channel of the last stage. That width is the input count of the final layer; \
-  this section prints it from the model. Each class gets one weight for each \
-  of those numbers, plus one bias. In Pretrained mode every earlier parameter is \
-  frozen, so it is in the total and not in the trainable count. The new final \
-  layer starts with random weights in both modes. Pretrained's head start is the \
-  frozen feature extractor in front of that layer."""
+visual = "decision"

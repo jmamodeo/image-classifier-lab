@@ -3,12 +3,11 @@ message: "If you use this software, please cite it as below."
 type: software
 title: "Lessons in AI from an Image Classifier"
 abstract: >-
-  An eight-lesson curriculum and a Streamlit lab that walk through how an
-  image classifier learns, from pixels and loss to evaluation and the
-  hardware that runs the arithmetic. Each lesson states its objectives,
-  explains the idea, and ends with exercises. Upload two or more labeled
-  image sets, or use the built-in shapes, and train a ResNet-18 from
-  ImageNet weights or from scratch.
+  A Streamlit lab for training, testing and comparing image classifiers.
+  Eight optional lessons use vision neuroscience and everyday experiences
+  to explain how a picture becomes a prediction. Each lesson ends with an
+  investigation in the lab. Train a ResNet-18 from ImageNet weights or from
+  scratch using built-in drawings, photographs or your own labeled images.
 version: 1.1.1
 date-released: 2026-11-19
 license:

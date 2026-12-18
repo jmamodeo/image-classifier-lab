@@ -1,0 +1,65 @@
+key = "learning"
+number = 4
+short = "Learning"
+title = "Learning from experience"
+question = "If your first throw falls short, how much harder should you throw next time?"
+
+[[blocks]]
+heading = "Watch where the ball lands"
+paragraphs = [
+  """\
+    You're tossing a ball into a basket. You see it drop in front of the \
+    basket and put a little more into the next throw. If you barely change \
+    your throw, you might be there all afternoon. Change it too much \
+    and the ball goes sailing past the basket.""",
+  """\
+    Your eyes tell you more than whether you missed. They tell you by \
+    how much and in which direction. As you practice, connections between \
+    nerve cells can grow stronger or weaker. By tomorrow, even your first \
+    throw might land closer to the basket.""",
+  """\
+    Try using the last miss to guide the next throw. This is a sketch, \
+    not a rule for how your brain learns.""",
+]
+visual = "throws"
+
+[[blocks]]
+heading = "What tells a classifier it missed?"
+paragraphs = [
+  """\
+    Suppose we show the classifier a triangle. We also know its name. If \
+    the classifier strongly favors square, it has missed by a lot. If \
+    triangle just barely wins, there's still room to improve. The lab \
+    calls its measure of the miss **loss**. Lower is better.""",
+  """\
+    Remember turning down a connection yourself? During training, the \
+    computer works out which changes to the weights could reduce the loss. \
+    The **learning rate** helps set how big a change it makes.""",
+  """\
+    Step through a pass over the drawings. The lab makes an adjustment \
+    after each group, called a **batch**. One pass through the training \
+    collection is an **epoch**. At the end of each pass the lab tries the \
+    pictures it set aside. That's **validation**. Those pictures don't \
+    get a say in the adjustments.""",
+]
+visual = "pass"
+
+[investigation]
+heading = "Does making bigger corrections help?"
+paragraphs = [
+  """\
+    Use **Built-in shapes**, **Small**, and **Pretrained**. Set \
+    **Training epochs** to {default_epochs}. Train at a **Learning rate** of \
+    {lowest_learning_rate}, then change just that setting to \
+    {default_learning_rate} and train again. Each click starts over. Keeping \
+    the **Random seed** the same helps repeat the starting conditions, \
+    including which pictures are set aside. Otherwise, did a new setting \
+    help, or did the model get easier pictures?""",
+  """\
+    Select each run in **Training History** and follow the loss in \
+    **Training curves**. Compare the first pass as well as the last. Try \
+    {highest_learning_rate} if you're curious. A big correction might help, \
+    overshoot or even stop a run if the numbers get too large. Two runs \
+    can also finish much alike after taking different paths.""",
+]
+visual = "curves"

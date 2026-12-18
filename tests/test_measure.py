@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import torch
 from torch import nn
 
@@ -95,8 +97,10 @@ def test_structure_queries_do_not_touch_the_global_rng() -> None:
     torch.manual_seed(0)
     expected = torch.rand(4)
     torch.manual_seed(0)
-    resnet18_structure(3)
-    analysis_for_mode(5, LearningMode.TRANSFER, 2)
+    with patch.object(torch.cuda, "manual_seed_all") as seed_gpu:
+        resnet18_structure(3)
+        analysis_for_mode(5, LearningMode.TRANSFER, 2)
+    seed_gpu.assert_not_called()
     assert torch.equal(torch.rand(4), expected)
 
 
