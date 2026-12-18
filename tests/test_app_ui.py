@@ -258,15 +258,14 @@ def test_hardware_download_dialog_links_only_published_builds(
     )
     options = ElementTree.fromstring(content.split("</ul>", 1)[0] + "</ul>")
     assert [(link.text, link.attrib["href"]) for link in options.findall("./li/a")] == [
-        ("Apple Silicon Mac", url)
+        ("Mac", url)
     ]
     instructions = "".join(options.itertext())
-    assert "versioned image-classifier-lab folder" in instructions
-    assert "Double-click launch.command in Finder" in instructions
-    assert "Keep app.zip next to the launcher" in instructions
+    assert "image-classifier-lab folder" in instructions
+    assert "run ./launch" in instructions
     assert any("uninstall command included in the download" in text for text in texts(app.caption))
-    assert "Windows (64-bit) — download not published yet." in "".join(options.itertext())
-    assert "Linux (64-bit) — download not published yet." in "".join(options.itertext())
+    assert "Windows — download not published yet." in "".join(options.itertext())
+    assert "Linux — download not published yet." in "".join(options.itertext())
 
 
 def test_local_runtime_hides_download_even_with_a_published_build(
