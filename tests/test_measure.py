@@ -7,8 +7,8 @@ from unittest.mock import patch
 import torch
 from torch import nn
 
-from image_classifier_lab.data import IMAGE_SIZE
-from image_classifier_lab.measure import (
+from app.data import IMAGE_SIZE
+from app.measure import (
     MEASURE_NOTES,
     adam_bytes,
     adam_step_defaults,
@@ -21,8 +21,8 @@ from image_classifier_lab.measure import (
     summarize_timing,
     with_batch,
 )
-from image_classifier_lab.model import LearningMode, architecture_parameter_counts
-from image_classifier_lab.training import EpochMetrics, TrainResult
+from app.model import LearningMode, architecture_parameter_counts
+from app.training import EpochMetrics, TrainResult
 
 
 class Tiny(nn.Module):

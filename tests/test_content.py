@@ -9,9 +9,9 @@ from string import Formatter
 
 import pytest
 
-from image_classifier_lab import curriculum, explanations
-from image_classifier_lab.content_files import CONTENT_DIR, fill, read_toml, read_toml_dir
-from image_classifier_lab.training import DEFAULT_LEARNING_RATE, LEARNING_RATES
+from app import curriculum, explanations
+from app.content_files import CONTENT_DIR, fill, read_toml, read_toml_dir
+from app.training import DEFAULT_LEARNING_RATE, LEARNING_RATES
 
 ROOT = Path(__file__).resolve().parents[1]
 PLACEHOLDER = re.compile(r"\{[a-z_]+\}")
@@ -40,7 +40,7 @@ def test_content_folder_ships_inside_the_package() -> None:
     ]
     assert CONTENT_DIR.joinpath("README.md").is_file()
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    package_data = project["tool"]["setuptools"]["package-data"]["image_classifier_lab"]
+    package_data = project["tool"]["setuptools"]["package-data"]["app"]
     assert "content/**/*.toml" in package_data
 
 

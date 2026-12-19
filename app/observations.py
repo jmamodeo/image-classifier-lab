@@ -10,10 +10,10 @@ import torch
 from PIL import Image
 from torch import nn
 
-from image_classifier_lab.data import image_to_model_input
-from image_classifier_lab.errors import UserFacingError
-from image_classifier_lab.model import LearningMode
-from image_classifier_lab.training import EpochMetrics
+from app.data import image_to_model_input
+from app.errors import UserFacingError
+from app.model import LearningMode
+from app.training import EpochMetrics
 
 
 @dataclass(frozen=True)

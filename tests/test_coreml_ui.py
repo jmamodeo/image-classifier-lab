@@ -10,14 +10,14 @@ import pytest
 from streamlit.testing.v1 import AppTest
 from torch import nn
 
-from image_classifier_lab.coreml import WARMUP_RUNS, Export, Timing, Verification
-from image_classifier_lab.examples import make_shape_dataset
-from image_classifier_lab.hardware import detect_hardware
-from image_classifier_lab.lesson_ui import DONE_KEY, LESSON_KEY, LESSON_PARAM
-from image_classifier_lab.measure import make_run_record
-from image_classifier_lab.model import LearningMode, count_parameters, create_model
-from image_classifier_lab.training import EpochMetrics, TrainResult
-from image_classifier_lab.ui import TRAINING_RUNS_KEY, Artifact
+from app.coreml import WARMUP_RUNS, Export, Timing, Verification
+from app.examples import make_shape_dataset
+from app.hardware import detect_hardware
+from app.lesson_ui import DONE_KEY, LESSON_KEY, LESSON_PARAM
+from app.measure import make_run_record
+from app.model import LearningMode, count_parameters, create_model
+from app.training import EpochMetrics, TrainResult
+from app.ui import TRAINING_RUNS_KEY, Artifact
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -96,7 +96,7 @@ def _hardware_app(
         mps_available=lambda: mps,
         coreml_runtime_reason=lambda: coreml_reason,
     )
-    monkeypatch.setattr("image_classifier_lab.ui.detect_hardware", lambda: options)
+    monkeypatch.setattr("app.ui.detect_hardware", lambda: options)
     app = AppTest.from_file(str(ROOT / "main.py"), default_timeout=60)
     app.query_params[LESSON_PARAM] = "hardware"
     if trained:
@@ -182,9 +182,9 @@ def test_collections_use_the_sidebar_backend_and_keep_prior_run_settings(
         pytorch_calls.append((len(batch), device))
         return [[0.8, 0.1, 0.1]]
 
-    monkeypatch.setattr("image_classifier_lab.ui.export_model", export)
-    monkeypatch.setattr("image_classifier_lab.ui.coreml_predictor", prepare)
-    monkeypatch.setattr("image_classifier_lab.ui.predict_batch_probabilities", pytorch)
+    monkeypatch.setattr("app.ui.export_model", export)
+    monkeypatch.setattr("app.ui.coreml_predictor", prepare)
+    monkeypatch.setattr("app.ui.predict_batch_probabilities", pytorch)
     app.sidebar.checkbox(key="inference-cpu").uncheck()
     app.radio(key="testing-source").set_value("shapes").run()
     assert app.button(key="test_image").disabled
@@ -230,7 +230,7 @@ def test_gpu_becoming_unavailable_disables_both_choices(monkeypatch: pytest.Monk
         cuda_available=lambda: False,
         mps_available=lambda: False,
     )
-    monkeypatch.setattr("image_classifier_lab.ui.detect_hardware", lambda: unavailable)
+    monkeypatch.setattr("app.ui.detect_hardware", lambda: unavailable)
     app.run()
 
     assert not app.exception
@@ -257,8 +257,8 @@ def test_checked_hardware_runs_as_one_configuration_in_a_running_table(
             return (Timing("Core ML CPU_AND_NE", None, "Runtime failure"),)
         return (Timing(backends[0], 1.0),)
 
-    monkeypatch.setattr("image_classifier_lab.lesson_ui.export_model", convert)
-    monkeypatch.setattr("image_classifier_lab.lesson_ui.benchmark_export", measure)
+    monkeypatch.setattr("app.lesson_ui.export_model", convert)
+    monkeypatch.setattr("app.lesson_ui.benchmark_export", measure)
     assert not app.exception
     _measure_button(app).click().run()
     assert calls == [("measure", None, ("cpu",))]
@@ -309,7 +309,7 @@ def test_measurement_failure_and_empty_selection(monkeypatch: pytest.MonkeyPatch
         assert export is None and backends == ("cpu",)
         raise RuntimeError("Timer failed")
 
-    monkeypatch.setattr("image_classifier_lab.lesson_ui.benchmark_export", measure)
+    monkeypatch.setattr("app.lesson_ui.benchmark_export", measure)
     _measure_button(app).click().run()
     assert any("Timer failed" in item.value for item in app.error)
     assert not any("Median ms" in item.value for item in app.table)
@@ -324,12 +324,12 @@ def test_conversion_and_verification_failures_are_reported(monkeypatch: pytest.M
     def convert(model, names, images, precision):
         raise RuntimeError("Conversion failed")
 
-    monkeypatch.setattr("image_classifier_lab.lesson_ui.export_model", convert)
+    monkeypatch.setattr("app.lesson_ui.export_model", convert)
     next(item for item in app.button if item.label == "Compare Core ML precision").click().run()
     assert any("Conversion failed" in item.value for item in app.error)
     assert not app.get("download_button")
     monkeypatch.setattr(
-        "image_classifier_lab.lesson_ui.export_model",
+        "app.lesson_ui.export_model",
         lambda *args: Export(b"zip", 128, "float32", None, "Runtime failed"),
     )
     next(item for item in app.button if item.label == "Compare Core ML precision").click().run()

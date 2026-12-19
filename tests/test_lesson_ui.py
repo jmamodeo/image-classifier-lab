@@ -8,21 +8,21 @@ import pytest
 from PIL import Image
 from streamlit.testing.v1 import AppTest
 
-from image_classifier_lab import lesson_ui
-from image_classifier_lab.curriculum import SECTION_BY_KEY, SECTIONS, Section
-from image_classifier_lab.data import image_fingerprint
-from image_classifier_lab.examples import make_shape_dataset, make_shape_test_candidates
-from image_classifier_lab.lesson_ui import (
+from app import lesson_ui
+from app.curriculum import SECTION_BY_KEY, SECTIONS, Section
+from app.data import image_fingerprint
+from app.examples import make_shape_dataset, make_shape_test_candidates
+from app.lesson_ui import (
     DONE_KEY,
     LESSON_KEY,
     LESSON_PARAM,
     LabSnapshot,
     jump_script,
 )
-from image_classifier_lab.measure import RunRecord
-from image_classifier_lab.model import LearningMode, create_model
-from image_classifier_lab.observations import RunTrace
-from image_classifier_lab.training import EpochMetrics, TrainResult
+from app.measure import RunRecord
+from app.model import LearningMode, create_model
+from app.observations import RunTrace
+from app.training import EpochMetrics, TrainResult
 
 TIMEOUT = 120
 CLASS_NAMES = ("circle", "square", "triangle")
@@ -91,7 +91,7 @@ def record(mode: str = "From Scratch", peak: int | None = None) -> RunRecord:
 
 
 def curriculum_script(lab) -> None:
-    from image_classifier_lab.lesson_ui import render_curriculum
+    from app.lesson_ui import render_curriculum
 
     render_curriculum(lab)
 

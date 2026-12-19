@@ -6,11 +6,11 @@ import pytest
 import torch
 from torch import nn
 
-from image_classifier_lab.data import image_to_model_input
-from image_classifier_lab.errors import UserFacingError
-from image_classifier_lab.examples import make_shape_dataset
-from image_classifier_lab.model import LearningMode, create_model
-from image_classifier_lab.observations import inspect_decision, observe
+from app.data import image_to_model_input
+from app.errors import UserFacingError
+from app.examples import make_shape_dataset
+from app.model import LearningMode, create_model
+from app.observations import inspect_decision, observe
 
 
 def test_what_if_matches_changing_only_one_weight_and_can_be_undone() -> None:

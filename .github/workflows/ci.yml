@@ -33,7 +33,7 @@ jobs:
           pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[dev]"
       - name: Import smoke test
-        run: python -c "import image_classifier_lab, main"
+        run: python -c "import app, main"
       - name: Lint
         run: |
           ruff check .

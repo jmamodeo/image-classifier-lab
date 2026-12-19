@@ -17,8 +17,8 @@ import torch
 from matplotlib.figure import Figure
 from PIL import Image
 
-from image_classifier_lab import diagrams
-from image_classifier_lab.coreml import (
+from app import diagrams
+from app.coreml import (
     COMPUTE_UNITS,
     MEASURE_RUNS,
     WARMUP_RUNS,
@@ -27,21 +27,21 @@ from image_classifier_lab.coreml import (
     benchmark_export,
     export_model,
 )
-from image_classifier_lab.curriculum import (
+from app.curriculum import (
     SECTION_BY_KEY,
     SECTIONS,
     Block,
     Section,
     visual_names,
 )
-from image_classifier_lab.data import (
+from app.data import (
     LabeledImages,
     augmentation_demo_index,
     prepare_image,
     preview_augmentations,
     split_dataset,
 )
-from image_classifier_lab.demos import (
+from app.demos import (
     TOY_CONFUSION,
     TOY_NAMES,
     VERTICAL_EDGE,
@@ -52,19 +52,19 @@ from image_classifier_lab.demos import (
     recolor_shape,
     softmax,
 )
-from image_classifier_lab.errors import UserFacingError
-from image_classifier_lab.examples import (
+from app.errors import UserFacingError
+from app.examples import (
     BUILTIN_CLASS_SIZES,
     make_shape_dataset,
     make_shape_test_candidates,
     select_test_groups,
 )
-from image_classifier_lab.hardware import INFERENCE_LABELS
-from image_classifier_lab.measure import RunRecord, analysis_for_mode, format_bytes
-from image_classifier_lab.model import LearningMode, architecture_parameter_counts
-from image_classifier_lab.observations import RunTrace, inspect_decision, observe
-from image_classifier_lab.plots import plot_confusion
-from image_classifier_lab.training import TrainResult, resolve_batching
+from app.hardware import INFERENCE_LABELS
+from app.measure import RunRecord, analysis_for_mode, format_bytes
+from app.model import LearningMode, architecture_parameter_counts
+from app.observations import RunTrace, inspect_decision, observe
+from app.plots import plot_confusion
+from app.training import TrainResult, resolve_batching
 
 DONE_KEY = "curriculum_done"
 LESSON_KEY = "lesson"

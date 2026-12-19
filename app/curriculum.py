@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from image_classifier_lab.content_files import fill, read_toml_dir
-from image_classifier_lab.examples import BUILTIN_CLASS_SIZES
-from image_classifier_lab.training import (
+from app.content_files import fill, read_toml_dir
+from app.examples import BUILTIN_CLASS_SIZES
+from app.training import (
     DEFAULT_EPOCHS,
     DEFAULT_LEARNING_RATE,
     LEARNING_RATES,

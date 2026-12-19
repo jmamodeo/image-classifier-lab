@@ -21,8 +21,8 @@ from typing import Any
 
 from PIL import Image, ImageDraw
 
-from image_classifier_lab.data import IMAGE_SIZE, LabeledImages, image_fingerprint
-from image_classifier_lab.errors import DatasetError
+from app.data import IMAGE_SIZE, LabeledImages, image_fingerprint
+from app.errors import DatasetError
 
 EXAMPLE_IMAGES_PER_CLASS = 8
 _EXAMPLE_SEED = 0
