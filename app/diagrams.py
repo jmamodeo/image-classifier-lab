@@ -11,7 +11,7 @@ from matplotlib.patches import Arc, Circle, Ellipse, Polygon, Rectangle
 from matplotlib.ticker import PercentFormatter
 from PIL import Image
 
-from image_classifier_lab.demos import (
+from app.demos import (
     EYE_LENS_X,
     EYE_SCENE_HALF,
     EYE_SCENE_X,
@@ -22,8 +22,8 @@ from image_classifier_lab.demos import (
     schematic_eye,
     softmax,
 )
-from image_classifier_lab.observations import RunTrace
-from image_classifier_lab.plots import QUIET_COLOR, TRAIN_COLOR, VAL_COLOR
+from app.observations import RunTrace
+from app.plots import QUIET_COLOR, TRAIN_COLOR, VAL_COLOR
 
 _INK = "#17202A"
 _PALE = "#E7EEF5"

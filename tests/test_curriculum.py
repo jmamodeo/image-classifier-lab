@@ -5,12 +5,12 @@ from __future__ import annotations
 import matplotlib.pyplot as plt
 import pytest
 
-from image_classifier_lab.curriculum import SECTIONS
-from image_classifier_lab.diagrams import plot_latest
-from image_classifier_lab.lesson_ui import renderers_cover_the_lessons
-from image_classifier_lab.model import LearningMode
-from image_classifier_lab.observations import RunTrace
-from image_classifier_lab.training import EpochMetrics
+from app.curriculum import SECTIONS
+from app.diagrams import plot_latest
+from app.lesson_ui import renderers_cover_the_lessons
+from app.model import LearningMode
+from app.observations import RunTrace
+from app.training import EpochMetrics
 
 
 def test_eight_lessons_lead_to_eight_lab_investigations() -> None:

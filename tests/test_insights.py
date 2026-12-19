@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from image_classifier_lab.insights import summarize_training
-from image_classifier_lab.model import LearningMode
-from image_classifier_lab.training import EpochMetrics
+from app.insights import summarize_training
+from app.model import LearningMode
+from app.training import EpochMetrics
 
 
 def _history(*rows: tuple[float, float, float, float]) -> tuple[EpochMetrics, ...]:

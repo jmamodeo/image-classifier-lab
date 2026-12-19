@@ -7,8 +7,8 @@ import math
 import pytest
 from PIL import Image
 
-from image_classifier_lab.data import to_normalized_tensor
-from image_classifier_lab.demos import (
+from app.data import to_normalized_tensor
+from app.demos import (
     EYE_CORNEA_BULGE,
     EYE_CORNEA_X,
     EYE_SCENE_HALF,
@@ -33,7 +33,7 @@ from image_classifier_lab.demos import (
     softmax,
     toy_loss,
 )
-from image_classifier_lab.examples import make_shape_dataset, make_shape_test_candidates
+from app.examples import make_shape_dataset, make_shape_test_candidates
 
 
 def test_trading_places_changes_an_x_to_a_plus_using_the_same_numbers() -> None:

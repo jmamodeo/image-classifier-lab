@@ -16,12 +16,12 @@ import pytest
 from PIL import Image
 from streamlit.testing.v1 import AppTest
 
-from image_classifier_lab import examples, hardware_download, ui
-from image_classifier_lab.coreml import Export
-from image_classifier_lab.curriculum import SECTIONS
-from image_classifier_lab.data import LabeledImages
-from image_classifier_lab.errors import TrainingError
-from image_classifier_lab.model import LearningMode
+from app import examples, hardware_download, ui
+from app.coreml import Export
+from app.curriculum import SECTIONS
+from app.data import LabeledImages
+from app.errors import TrainingError
+from app.model import LearningMode
 
 APP_PATH = str(Path(__file__).resolve().parent.parent / "main.py")
 TIMEOUT = 180

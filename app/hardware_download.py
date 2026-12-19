@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 import streamlit as st
 
-from image_classifier_lab import __version__
+from app import __version__
 
 _BUILDS = (
     (

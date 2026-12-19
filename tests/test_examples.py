@@ -12,9 +12,9 @@ from unittest.mock import patch
 import pytest
 from PIL import Image
 
-from image_classifier_lab import examples
-from image_classifier_lab.data import image_fingerprint, split_dataset
-from image_classifier_lab.examples import (
+from app import examples
+from app.data import image_fingerprint, split_dataset
+from app.examples import (
     BUILTIN_CLASS_SIZES,
     EXAMPLE_IMAGES_PER_CLASS,
     PUBLIC_IMAGES_PER_CLASS,

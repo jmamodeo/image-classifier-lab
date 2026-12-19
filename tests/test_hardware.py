@@ -2,7 +2,7 @@
 
 import pytest
 
-from image_classifier_lab.hardware import (
+from app.hardware import (
     NEURAL_ENGINE_REASON,
     detect_hardware,
     inference_configuration,

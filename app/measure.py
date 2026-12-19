@@ -24,9 +24,9 @@ from dataclasses import dataclass, replace
 import torch
 from torch import nn
 
-from image_classifier_lab.data import IMAGE_SIZE
-from image_classifier_lab.model import LearningMode, architecture_parameter_counts, create_model
-from image_classifier_lab.training import EpochMetrics, TrainResult
+from app.data import IMAGE_SIZE
+from app.model import LearningMode, architecture_parameter_counts, create_model
+from app.training import EpochMetrics, TrainResult
 
 FLOAT32_BYTES = 4
 

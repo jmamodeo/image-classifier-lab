@@ -45,28 +45,28 @@ Issues = "https://github.com/jmamodeo/image-classifier-lab/issues"
 Changelog = "https://github.com/jmamodeo/image-classifier-lab/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
-include = ["image_classifier_lab*"]
+include = ["app*"]
 
 [tool.setuptools.package-data]
-image_classifier_lab = ["content/README.md", "content/**/*.toml"]
+app = ["content/README.md", "content/**/*.toml"]
 
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-src = ["image_classifier_lab", "tests", "main.py"]
+src = ["app", "tests", "main.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["image_classifier_lab"]
+known-first-party = ["app"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --tb=short"
 
 [tool.coverage.run]
-source = ["image_classifier_lab"]
+source = ["app"]
 
 [tool.coverage.report]
 fail_under = 95

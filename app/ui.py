@@ -20,14 +20,14 @@ import torch
 from matplotlib.figure import Figure
 from PIL import Image, ImageOps
 
-from image_classifier_lab.coreml import (
+from app.coreml import (
     COMPUTE_UNITS,
     WARMUP_RUNS,
     Precision,
     coreml_predictor,
     export_model,
 )
-from image_classifier_lab.data import (
+from app.data import (
     MAX_CLASSES,
     MIN_CLASSES,
     LabeledImages,
@@ -37,8 +37,8 @@ from image_classifier_lab.data import (
     open_uploaded_file,
     split_dataset,
 )
-from image_classifier_lab.errors import DatasetError, TrainingError, UserFacingError
-from image_classifier_lab.examples import (
+from app.errors import DatasetError, TrainingError, UserFacingError
+from app.examples import (
     BUILTIN_CLASS_SIZES,
     make_cifar_dataset,
     make_cifar_test_candidates,
@@ -46,21 +46,21 @@ from image_classifier_lab.examples import (
     make_shape_test_candidates,
     select_test_groups,
 )
-from image_classifier_lab.explanations import CONCEPTS
-from image_classifier_lab.hardware import INFERENCE_LABELS, detect_hardware, inference_configuration
-from image_classifier_lab.hardware_download import render_hardware_download
-from image_classifier_lab.lesson_ui import (
+from app.explanations import CONCEPTS
+from app.hardware import INFERENCE_LABELS, detect_hardware, inference_configuration
+from app.hardware_download import render_hardware_download
+from app.lesson_ui import (
     HEADING_JUMP_KEY_PREFIX,
     LESSONS_ANCHOR,
     LabSnapshot,
     render_curriculum,
     scroll_to_heading,
 )
-from image_classifier_lab.measure import RunRecord, make_run_record
-from image_classifier_lab.model import LearningMode
-from image_classifier_lab.observations import RunTrace
-from image_classifier_lab.plots import plot_confusion, plot_history, plot_probabilities
-from image_classifier_lab.training import (
+from app.measure import RunRecord, make_run_record
+from app.model import LearningMode
+from app.observations import RunTrace
+from app.plots import plot_confusion, plot_history, plot_probabilities
+from app.training import (
     DEFAULT_AUGMENT,
     DEFAULT_BATCH_SIZE,
     DEFAULT_EPOCHS,

@@ -20,7 +20,7 @@ import torch
 from PIL import Image
 from torch import nn
 
-from image_classifier_lab.data import (
+from app.data import (
     IMAGE_SIZE,
     IMAGENET_MEAN,
     IMAGENET_STD,

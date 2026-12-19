@@ -14,7 +14,7 @@ import torch
 from PIL import Image
 from torch import nn
 
-from image_classifier_lab.coreml import (
+from app.coreml import (
     COMPUTE_UNITS,
     PACKAGE_NAME,
     Export,
@@ -29,14 +29,14 @@ from image_classifier_lab.coreml import (
     package_size,
     verify_model,
 )
-from image_classifier_lab.data import (
+from app.data import (
     IMAGE_SIZE,
     image_to_model_input,
     prepare_image,
     to_normalized_tensor,
 )
-from image_classifier_lab.hardware import detect_hardware
-from image_classifier_lab.model import LearningMode, create_model
+from app.hardware import detect_hardware
+from app.model import LearningMode, create_model
 
 
 def test_conversion_packages_labels_image_and_precisions(tmp_path: Path) -> None:
@@ -157,9 +157,9 @@ def test_export_preserves_package_when_verification_fails(monkeypatch: pytest.Mo
     def verify(path, model, names, images):
         raise RuntimeError("Could not compare the validation images")
 
-    monkeypatch.setattr("image_classifier_lab.coreml.convert_model", convert)
-    monkeypatch.setattr("image_classifier_lab.coreml.coreml_prediction_reason", lambda: None)
-    monkeypatch.setattr("image_classifier_lab.coreml.verify_model", verify)
+    monkeypatch.setattr("app.coreml.convert_model", convert)
+    monkeypatch.setattr("app.coreml.coreml_prediction_reason", lambda: None)
+    monkeypatch.setattr("app.coreml.verify_model", verify)
     exported = export_model(nn.Identity(), ("a", "b"), (), "float16")
     assert exported.verification is None
     assert exported.verification_error == "Could not compare the validation images"
@@ -213,8 +213,8 @@ def test_verification_uses_identical_pixels_and_label_order(
         models=SimpleNamespace(MLModel=lambda *args, **kwargs: Predictor()),
         ComputeUnit=SimpleNamespace(CPU_ONLY="cpu"),
     )
-    monkeypatch.setattr("image_classifier_lab.coreml.coreml_prediction_reason", lambda: None)
-    monkeypatch.setattr("image_classifier_lab.coreml._coremltools", lambda: fake)
+    monkeypatch.setattr("app.coreml.coreml_prediction_reason", lambda: None)
+    monkeypatch.setattr("app.coreml._coremltools", lambda: fake)
     model = Model().train()
     result = verify_model(Path("unused.mlpackage"), model, ("first", "second"), (image,))
     assert result.max_abs_difference == 0
@@ -257,7 +257,7 @@ def test_benchmark_export_runs_only_selected_backends(monkeypatch: pytest.Monkey
         units.append(compute_units)
         return SimpleNamespace(predict=lambda _: None)
 
-    monkeypatch.setattr("image_classifier_lab.coreml.coreml_prediction_reason", lambda: None)
+    monkeypatch.setattr("app.coreml.coreml_prediction_reason", lambda: None)
     monkeypatch.setattr(ct.models, "MLModel", load_model)
     timings = benchmark_export(
         exported,
@@ -295,7 +295,7 @@ def test_coreml_collection_loads_once_and_returns_scores_in_class_order(
             predict=predict,
         )
 
-    monkeypatch.setattr("image_classifier_lab.coreml.coreml_prediction_reason", lambda: None)
+    monkeypatch.setattr("app.coreml.coreml_prediction_reason", lambda: None)
     monkeypatch.setattr(ct.models, "MLModel", load_model)
     exported = Export(archive.getvalue(), 0, "float32", None)
     with coreml_predictor(exported, ("first", "second"), "ALL") as run:
@@ -349,7 +349,7 @@ def test_pytorch_gpu_benchmark_synchronizes_selected_device(
 
     monkeypatch.setattr(f"torch.{device}.synchronize", lambda: events.append("sync"))
     monkeypatch.setattr(
-        "image_classifier_lab.coreml.image_to_model_input",
+        "app.coreml.image_to_model_input",
         lambda image: SimpleNamespace(to=lambda device: f"batch on {device}"),
     )
     result = benchmark_export(
