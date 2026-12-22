@@ -262,13 +262,17 @@ def test_hardware_download_dialog_links_only_published_builds(
         "image-classifier-lab-1.1.1-linux.zip"
     )
     assert [(link.text, link.attrib["href"]) for link in options.findall("./li/a")] == [
-        ("Mac", url),
+        ("Mac (Apple Silicon)", url),
         ("Linux", linux),
     ]
     instructions = "".join(options.itertext())
     assert "image-classifier-lab folder" in instructions
     assert "run ./launch" in instructions
     assert any("uninstall command included in the download" in text for text in texts(app.caption))
+    assert any(
+        "On Windows and Linux, an NVIDIA GPU is required to use the GPU option." in text
+        for text in texts(app.markdown)
+    )
     assert "Windows — download not published yet." in "".join(options.itertext())
 
 
