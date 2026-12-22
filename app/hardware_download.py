@@ -15,7 +15,7 @@ from app import __version__
 _BUILDS = (
     (
         "MACOS",
-        "Mac",
+        "Mac (Apple Silicon)",
         "Extract the download and open the image-classifier-lab folder. In Terminal, run ./launch.",
     ),
     (
@@ -74,6 +74,7 @@ def _download_dialog() -> None:
         "Choose your platform. The first launch downloads Python and dependencies, "
         "then opens the lab in your browser. To update, download and extract the new package."
     )
+    st.write("On Windows and Linux, an NVIDIA GPU is required to use the GPU option.")
     st.caption(
         "To remove the local installation and its caches, close the lab "
         "and run the uninstall command included in the download."
