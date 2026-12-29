@@ -454,10 +454,6 @@ def main() -> None:
     settings = _sidebar()
     st.markdown(_STYLES, unsafe_allow_html=True)
     st.title(WELCOME_TITLE)
-    st.caption(
-        "Learn how vision and image classifiers work, then train, test, and compare "
-        "your own (MIT; lesson text CC\u00a0BY\u00a04.0)."
-    )
     _render_video_lesson()
     _render_workspace(settings)
 

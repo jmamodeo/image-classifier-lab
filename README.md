@@ -30,7 +30,7 @@ On this five-epoch Pretrained run, mean loss fell on both sets. Training loss en
 
 ![Mean loss and accuracy for five epochs of transfer training on the built-in shapes.](docs/curves.png)
 
-The same run averaged 1.07 seconds per training epoch and 16.8 images per second. They describe one run on one CPU, not a benchmark. The current lab shows **Total training time** in Training History and Training Results.
+The same run averaged 1.07 seconds per training epoch and 16.8 images per second. These numbers describe one run on one CPU, not a benchmark. The current lab shows **Total training time** in Training History and Training Results.
 
 ![After training: the timing line, the parameter sentence, and the loss and accuracy charts.](docs/run.png)
 

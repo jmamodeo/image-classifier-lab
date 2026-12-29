@@ -102,8 +102,7 @@ def test_app_loads_on_the_upload_form() -> None:
     assert any("Add a label" in message for message in texts(app.info))
     assert not any('class="ic-app-footer"' in text for text in texts(app.markdown))
     assert not any("ic-statusbar" in text or "ic-chip" in text for text in texts(app.markdown))
-    intro = app.caption[0].value.replace("\u00a0", " ")
-    assert "CC BY 4.0" in intro and "MIT" in intro and "John Amodeo" not in intro
+    assert app.main.caption[0].value == ui.VIDEO_LESSON_PLACEHOLDER
     mode = by_label(app.sidebar.selectbox, "Learning mode")
     assert mode.options == ["Pretrained", "From Scratch"]
     assert mode.proto.filter_mode == 3  # FILTER_MODE_NONE: a plain dropdown, no typing
@@ -268,15 +267,18 @@ def test_lessons_are_replaced_by_a_subtle_video_placeholder() -> None:
     app = new_app().run()
     assert not app.exception
     elements = list(app.main)
-    welcome = next(item for item in app.caption if item.value.startswith("Learn how vision"))
-    assert welcome.value == (
-        "Learn how vision and image classifiers work, then train, test, and compare "
-        "your own (MIT; lesson text CC\u00a0BY\u00a04.0)."
-    )
+    welcome = next(item for item in app.title if item.value == ui.WELCOME_TITLE)
     placeholder = next(item for item in app.caption if item.value == ui.VIDEO_LESSON_PLACEHOLDER)
     assert ui.VIDEO_LESSON_PLACEHOLDER == "Video lesson coming soon"
     training = next(item for item in app.subheader if item.value == "Training")
     assert elements.index(welcome) < elements.index(placeholder) < elements.index(training)
+    # The welcome subtitle is gone; only the placeholder sits between the heading and Training.
+    between = elements[elements.index(welcome) + 1 : elements.index(training)]
+    assert [item.value for item in between if item in app.caption] == [ui.VIDEO_LESSON_PLACEHOLDER]
+    assert not any(
+        "Learn how vision" in text or "lesson text" in text
+        for text in texts(app.main.caption) + texts(app.main.markdown)
+    )
     # Nothing from the lesson reader is on the page.
     assert not any(item.value == "Lessons" for item in app.subheader)
     assert not any(item.key == "lesson" for item in app.button_group)

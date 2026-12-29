@@ -5,7 +5,7 @@
 ### Changed
 
 - The Lessons section (its heading, progress bar, lesson picker, lesson material, and interactive lesson widgets) is no longer shown in the app for now. In its place, between the welcome and **Training**, a quiet caption reads **Video lesson coming soon**, where a pre-recorded video lesson will go later. The lesson documents in `app/content/lessons/` and the lesson reader in `app/lesson_ui.py` stay in the repository.
-- The welcome subtitle no longer mentions eight short lessons. It now reads "Learn how vision and image classifiers work, then train, test, and compare your own (MIT; lesson text CC BY 4.0)."
+- The welcome subtitle under **Welcome to Image Classifier Lab** was removed.
 - The **Testing** hardware and **Precision** help in the sidebar no longer refer to the measurements in Lesson 8.
 - The browser tab is titled **Image Classifier Lab**.
 - Built-in Training and Testing collections offer Small, Medium, and Large class sizes (30, 150, or 300 images), each with different thumbnails. Testing runs on the chosen sidebar hardware and records total testing time and warmed-up time per image.
