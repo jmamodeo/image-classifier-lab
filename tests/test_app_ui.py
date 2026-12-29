@@ -18,10 +18,11 @@ from streamlit.testing.v1 import AppTest
 
 from app import examples, hardware_download, ui
 from app.coreml import Export
-from app.curriculum import SECTIONS
 from app.data import LabeledImages
 from app.errors import TrainingError
+from app.lesson_ui import LabSnapshot
 from app.model import LearningMode
+from app.observations import RunTrace
 
 APP_PATH = str(Path(__file__).resolve().parent.parent / "main.py")
 TIMEOUT = 180
@@ -197,16 +198,43 @@ def test_built_in_shapes_fill_the_same_class_cards(small_examples: None) -> None
     assert not train_button(app).disabled
 
 
+def lesson_reader(lab) -> None:
+    # AppTest runs this function on its own, without this module's imports.
+    from app.lesson_ui import render_curriculum
+
+    render_curriculum(lab)
+
+
+def lesson_snapshot(**changes: Any) -> LabSnapshot:
+    lab = LabSnapshot(
+        class_count=3,
+        source="shapes",
+        mode=LearningMode.TRANSFER,
+        batch_size=4,
+        val_percent=20,
+        seed=0,
+        device_label="CPU",
+        device="cpu",
+        trained=None,
+        inference_backend="cpu",
+        precision="float32",
+    )
+    return replace(lab, **changes)
+
+
 def test_first_lesson_reads_pixels_from_the_visible_training_drawings_without_a_run() -> None:
-    app = new_app().run()
-    assert not app.multiselect
-    app.radio(key="source").set_value("shapes").run()
-    app.selectbox(key="training-class-size").set_value("Medium")
+    # The lesson reader is kept in the repo but no longer shown on the page.
+    groups = ui._cached_shape_image_groups()
+    medium = examples.BUILTIN_CLASS_SIZES["Medium"]
+    shapes = tuple(
+        examples.LabeledImages(group.label, tuple(group.images[:medium])) for group in groups
+    )
+    app = AppTest.from_function(
+        lesson_reader, args=(lesson_snapshot(shapes=shapes),), default_timeout=TIMEOUT
+    ).run()
     app.radio(key="pixel-shape").set_value("square")
     app.multiselect(key="pixel-rgb").set_value(["Blue"]).run()
-    last_square = ui._cached_shape_image_groups()[1].images[
-        examples.BUILTIN_CLASS_SIZES["Medium"] - 1
-    ]
+    last_square = groups[1].images[medium - 1]
     values = set()
     for index in (1, 64):
         app.slider(key="pixel-index").set_value(index).run()
@@ -231,10 +259,31 @@ def test_sidebar_starts_with_settings_and_main_sections_remain_in_order() -> Non
     )
     headings = list(app.main.subheader)
     assert [(heading.value, heading.proto.anchor) for heading in headings] == [
-        ("Lessons", "lessons"),
         ("Training", "training"),
         ("Testing", "testing"),
     ]
+
+
+def test_lessons_are_replaced_by_a_subtle_video_placeholder() -> None:
+    app = new_app().run()
+    assert not app.exception
+    elements = list(app.main)
+    welcome = next(item for item in app.caption if item.value.startswith("Learn how vision"))
+    assert welcome.value == (
+        "Learn how vision and image classifiers work, then train, test, and compare "
+        "your own (MIT; lesson text CC\u00a0BY\u00a04.0)."
+    )
+    placeholder = next(item for item in app.caption if item.value == ui.VIDEO_LESSON_PLACEHOLDER)
+    assert ui.VIDEO_LESSON_PLACEHOLDER == "Video lesson coming soon"
+    training = next(item for item in app.subheader if item.value == "Training")
+    assert elements.index(welcome) < elements.index(placeholder) < elements.index(training)
+    # Nothing from the lesson reader is on the page.
+    assert not any(item.value == "Lessons" for item in app.subheader)
+    assert not any(item.key == "lesson" for item in app.button_group)
+    assert not app.get("progress")
+    assert not any(item.value.startswith("#### ") for item in app.markdown)
+    assert not any("lessons explored" in text for text in texts(app.caption))
+    assert not any((item.key or "").startswith("done-") for item in app.checkbox)
 
 
 def test_hardware_download_dialog_links_only_published_builds(
@@ -308,21 +357,20 @@ def test_http_downloads_require_a_loopback_preview(
     assert hardware_download._asset_url("MACOS") == (url if allowed else None)
 
 
-def test_training_and_testing_cards_are_below_the_lesson_reader() -> None:
+def test_training_and_testing_cards_are_below_the_video_placeholder() -> None:
     app = new_app().run()
     assert not app.exception
     elements = list(app.main)
     headings = [
         next(item for item in app.subheader if item.value == title)
-        for title in ("Lessons", "Training", "Testing")
+        for title in ("Training", "Testing")
     ]
-    lesson_heading, lab_heading, testing_heading = headings
+    lab_heading, testing_heading = headings
     for heading in headings:
         assert elements[elements.index(heading) + 1] not in app.caption
     assert not app.main.header
-    lesson = next(item for item in app.markdown if item.value == f"#### {SECTIONS[0].title}")
-    assert elements.index(lesson_heading) < elements.index(lesson) < elements.index(lab_heading)
-    assert len(app.button_group(key="lesson").options) == 8
+    placeholder = next(item for item in app.caption if item.value == ui.VIDEO_LESSON_PLACEHOLDER)
+    assert elements.index(placeholder) < elements.index(lab_heading)
     assert train_button(app) in elements[elements.index(lab_heading) :]
     assert elements.index(train_button(app)) < elements.index(testing_heading)
     card_headings = [
@@ -416,14 +464,15 @@ def test_training_adds_loss_and_confusion_figures(
 ) -> None:
     fresh = new_app().run()
     configure_tiny_run(fresh).run()
-    # The loss and accuracy figure, and the confusion matrix. Both apps show Lesson 1,
-    # which draws the same figures with or without a run.
+    # The loss and accuracy figure, and the confusion matrix.
     assert len(images(trained_app)) - len(images(fresh)) == 2
 
 
 def test_lifetime_follows_newest_runs_not_selected_model_settings_or_tests(
     trained_app: AppTest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The lesson reader is kept in the repo but no longer shown on the page, so the
+    # Lesson 6 comparison is driven through the reader with the runs the lab recorded.
     (first,) = trained_app.session_state[ui.TRAINING_RUNS_KEY]
     epoch = first.result.history[0]
     second = replace(
@@ -439,42 +488,56 @@ def test_lifetime_follows_newest_runs_not_selected_model_settings_or_tests(
             ),
         ),
     )
-    app = new_app()
-    app.session_state[ui.TRAINING_RUNS_KEY] = (second, first)
-    app.query_params["lesson"] = "transfer"
-    app.run()
 
-    def comparison():
+    def reader(*runs: Any) -> AppTest:
+        inputs = getattr(runs[0], "inputs", None)
+        lab = lesson_snapshot(
+            trained=runs[0],
+            trained_source=inputs.source if inputs else None,
+            latest_runs=tuple(RunTrace(run.run_id, run.mode, run.result.history) for run in runs),
+        )
+        app = AppTest.from_function(lesson_reader, args=(lab,), default_timeout=TIMEOUT)
+        app.query_params["lesson"] = "transfer"
+        return app.run()
+
+    def comparison(app: AppTest):
         assert not app.exception and not app.warning
         return next(table.value for table in app.table if "Pass" in table.value.columns)
 
-    pair = comparison()
+    app = reader(second, first)
+    pair = comparison(app)
     assert list(pair) == ["Pass", "Run 2 · From Scratch", "Run 1 · From Scratch"]
     assert pair["Run 2 · From Scratch"].tolist() == ["0.75 s · 50.0%", "2.00 s · 80.0%"]
     assert pair["Run 1 · From Scratch"].tolist()[1] == "—"
 
-    app.session_state["training-history-table-2"] = {"selection": {"rows": [1]}}
-    by_label(app.sidebar.number_input, "Batch size").set_value(8)
-    app.file_uploader(key="test-files-1").set_value(("probe.png", png(), "image/png")).run()
-    app.button(key="test_image").click().run()
-    assert app.session_state[ui.TESTING_RUNS_KEY][0].training_run_id == first.run_id
-    assert comparison().equals(pair)
+    # Selecting the older model in Training History doesn't change the pair.
+    lab = new_app()
+    lab.session_state[ui.TRAINING_RUNS_KEY] = (second, first)
+    lab.run()
+    lab.session_state["training-history-table-2"] = {"selection": {"rows": [1]}}
+    lab.run()
+    runs = lab.session_state[ui.TRAINING_RUNS_KEY]
+    assert comparison(reader(*runs[:2])).equals(pair)
 
-    app.button_group(key="lesson").set_value("convolutions").run()
-    assert any("Run 1 (From Scratch)" in text for text in texts(app.caption))
-    app.button_group(key="lesson").set_value("dynamics").run()
-    assert app.radio(key="recolor").value == "circle"
-    assert app.radio(key="source").value == "upload"
-    assert len(app.session_state[ui.TESTING_RUNS_KEY]) == 1
-    app.button_group(key="lesson").set_value("transfer").run()
-    assert comparison().equals(pair)
+    # Lesson 3 describes the model selected in Training History, here the older Run 1.
+    selected = reader(first, second, first)
+    selected.button_group(key="lesson").set_value("convolutions").run()
+    assert any("Run 1 (From Scratch)" in text for text in texts(selected.caption))
+    selected.button_group(key="lesson").set_value("dynamics").run()
+    assert selected.radio(key="recolor").value == "circle"
+    # Moving between lessons and back leaves the newest-two comparison unchanged.
+    selected.button_group(key="lesson").set_value("transfer").run()
+    assert comparison(reader(second, first)).equals(pair)
 
-    app.radio(key="source").set_value("shapes").run()
+    # A new training run becomes the newest of the pair.
     monkeypatch.setattr(ui, "train_classifier", lambda *_a, **_kw: (first.model, first.result))
-    train_button(app).click().run()
-    assert list(comparison()) == ["Pass", "Run 3 · Pretrained", "Run 2 · From Scratch"]
-    assert comparison()["Run 2 · From Scratch"].equals(pair["Run 2 · From Scratch"])
-    assert by_label(app.sidebar.number_input, "Batch size").value == 8
+    lab.radio(key="source").set_value("shapes").run()
+    train_button(lab).click().run()
+    runs = lab.session_state[ui.TRAINING_RUNS_KEY]
+    assert [run.run_id for run in runs] == [3, 2, 1]
+    newest = comparison(reader(*runs[:2]))
+    assert list(newest) == ["Pass", "Run 3 · Pretrained", "Run 2 · From Scratch"]
+    assert newest["Run 2 · From Scratch"].equals(pair["Run 2 · From Scratch"])
 
 
 def test_testing_requires_a_click_and_keeps_saved_results(trained_app: AppTest) -> None:

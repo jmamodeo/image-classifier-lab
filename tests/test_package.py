@@ -12,8 +12,8 @@ import app
 from app.curriculum import SECTIONS
 from app.data import MAX_ROTATION_DEGREES
 from app.explanations import CONCEPT_ORDER, CONCEPTS
-from app.lesson_ui import LESSON_KEY
 from app.training import DEFAULT_LEARNING_RATE, LEARNING_RATES, MIN_BATCH_SIZE
+from app.ui import VIDEO_LESSON_PLACEHOLDER
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_CONCEPTS = {
@@ -77,37 +77,24 @@ def test_app_script_boots() -> None:
     assert not app.exception
     titles = [title.value for title in app.title]
     assert "Welcome to Image Classifier Lab" in titles
-    assert any(item.value == f"#### {SECTIONS[0].title}" for item in app.markdown)
-    assert app.button_group(key=LESSON_KEY).options == [
-        f"Lesson {section.number}" for section in SECTIONS
-    ]
-    assert [item.value for item in app.main.subheader] == ["Lessons", "Training", "Testing"]
-    markdown = " ".join(getattr(item, "value", "") for item in app.markdown)
-    assert SECTIONS[0].summary in markdown
-    assert SECTIONS[0].investigation.heading in markdown
-    assert app.checkbox(key="done-images").label == "Mark explored"
+    assert len(SECTIONS) == 8  # The lesson documents stay in the repo.
+    assert [item.value for item in app.main.subheader] == ["Training", "Testing"]
+    assert any(item.value == VIDEO_LESSON_PLACEHOLDER for item in app.caption)
+    assert not any(item.value.startswith("#### ") for item in app.markdown)
     batch = next(item for item in app.sidebar.number_input if "Batch" in item.label)
     assert batch.value == 4
     assert any(button.label == "Train model" for button in app.button)
     assert all(button.label != "Open the training lab" for button in app.button)
 
 
-def test_exploration_persists_across_the_reader_and_training_controls() -> None:
+def test_lesson_links_in_the_address_no_longer_open_a_lesson() -> None:
     app = AppTest.from_file(str(ROOT / "main.py"), default_timeout=60)
+    app.query_params["lesson"] = "neuron"
     app.run()
     assert not app.exception
-    app.checkbox(key="done-images").check().run()
-    assert not app.exception
-    assert app.checkbox(key="done-images").value is True
-    app.button_group(key=LESSON_KEY).set_value("neuron").run()
-    app.slider(key="middle-weight").set_value(-1)
+    assert [item.value for item in app.main.subheader] == ["Training", "Testing"]
+    assert not app.button_group
     app.radio(key="source").set_value("shapes").run()
     assert not app.exception
-    assert not app.checkbox(key="done-neuron").value
-
-    app.button_group(key=LESSON_KEY).set_value("images").run()
-    app.slider(key="pixel-index").set_value(63).run()
-    assert not app.exception
-    assert app.checkbox(key="done-images").value is True
-    assert any(caption.value == "1 of 8 lessons explored." for caption in app.caption)
     assert app.radio(key="source").value == "shapes"
+    assert not any((item.key or "").startswith("done-") for item in app.checkbox)

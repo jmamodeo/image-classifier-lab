@@ -2,11 +2,13 @@
 
 [![CI](https://github.com/jmamodeo/image-classifier-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/jmamodeo/image-classifier-lab/actions/workflows/ci.yml)
 
-Train an image classifier, try it on new pictures, and compare runs on your own hardware. Start with **Lessons**, or scroll down to **Training** or **Testing**.
+Train an image classifier, try it on new pictures, and compare runs on your own hardware, starting with **Training** and then **Testing**.
 
-Eight lessons use vision neuroscience to explain how a classifier works, starting with everyday experiences like catching a ball or recognizing a friend. You use the same Streamlit lab throughout. The lessons don't change your settings, start runs for you, or limit which controls you can use. No programming experience is needed.
+Eight lessons use vision neuroscience to explain how a classifier works, starting with everyday experiences like catching a ball or recognizing a friend. The Lessons section is not shown in the app for now. In its place, between the welcome and **Training**, a quiet note reads **Video lesson coming soon**; a pre-recorded video lesson will replace it later. The lesson documents stay in [`app/content/lessons/`](app/content/lessons/), and the lesson reader stays in [`app/lesson_ui.py`](app/lesson_ui.py). You use the same Streamlit lab throughout. The lessons don't change your settings, start runs for you, or limit which controls you can use. No programming experience is needed.
 
 ## The curriculum
+
+This section describes the eight lessons as the lesson reader presents them. The reader is kept in the repository but is not shown in the app for now.
 
 If light stops at the back of your eye, how does the picture get any farther? In Lesson 1, move a bright spot. The total number of pulses in the drawing stays the same, but a different group of cells sends the most pulses. Then try turning an X into a plus sign without changing any of the nine numbers that make up the picture.
 
@@ -167,14 +169,14 @@ The seed sets initialization, the holdout, the shuffle order, and the augmentati
 
 Batch size starts at 2. ResNet-18's BatchNorm layers need more than one image in a batch. If the last training batch would be a single image, that image waits for another epoch rather than producing a NaN loss.
 
-One-line help on the sidebar controls still defines the setting under the cursor. The lessons are the longer explanation.
+One-line help on the sidebar controls still defines the setting under the cursor. The lessons, kept in the repository, are the longer explanation.
 
 ## Layout
 
 ```
 main.py                               Streamlit entry point
 app/curriculum.py    lesson summaries, story blocks and investigations
-app/lesson_ui.py     lesson reader, interactions and optional progress
+app/lesson_ui.py     lesson reader, interactions and optional progress (kept, not shown for now)
 app/observations.py  read-only model observations and training run measurements
 app/diagrams.py      the figures drawn in the lessons
 app/demos.py         the small calculations behind those figures

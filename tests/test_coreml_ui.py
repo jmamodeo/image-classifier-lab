@@ -53,9 +53,43 @@ def _artifact(model: nn.Module) -> Artifact:
     )
 
 
+def sidebar_and_lesson_reader() -> None:
+    """The Hardware sidebar beside the kept lesson reader, which the page no longer shows.
+
+    Lesson 8 holds the Core ML comparison and on-device measurements. The reader is
+    kept in the repo for reuse, so these checks drive it directly with the settings
+    the sidebar produces, the way the page used to.
+    """
+    import streamlit as st
+
+    from app import ui
+    from app.lesson_ui import LabSnapshot, render_curriculum
+
+    ui._ensure_state()
+    settings = ui._sidebar()
+    runs = tuple(st.session_state.get(ui.TRAINING_RUNS_KEY, ()))
+    trained = runs[0] if runs else None
+    render_curriculum(
+        LabSnapshot(
+            class_count=3,
+            source="shapes",
+            mode=settings.mode,
+            batch_size=settings.batch_size,
+            val_percent=settings.val_percent,
+            seed=settings.seed,
+            device_label=settings.device_label,
+            device=settings.device,
+            trained=trained,
+            inference_backend=settings.inference_backend,
+            precision=settings.precision,
+            training_records=tuple(run.record for run in runs),
+        )
+    )
+
+
 @pytest.mark.skipif(sys.platform == "darwin", reason="Checks comparison without Core ML runtime")
 def test_compare_precision_from_finished_run_without_coreml_runtime() -> None:
-    app = AppTest.from_file(str(ROOT / "main.py"), default_timeout=60)
+    app = AppTest.from_function(sidebar_and_lesson_reader, default_timeout=60)
     app.query_params[LESSON_PARAM] = "hardware"
     app.session_state[TRAINING_RUNS_KEY] = (
         _artifact(create_model(3, LearningMode.NOVEL, weights=None)),
@@ -76,6 +110,31 @@ def test_compare_precision_from_finished_run_without_coreml_runtime() -> None:
     assert not app.exception
     assert any("Measured float32 package" in item.value for item in app.markdown)
     assert not app.radio(key="coreml_precision").disabled
+
+
+def _lesson_hardware_app(
+    monkeypatch: pytest.MonkeyPatch,
+    system: str,
+    machine: str,
+    *,
+    mps: bool = False,
+    trained: bool = False,
+) -> AppTest:
+    """The Hardware sidebar beside the kept lesson reader (see sidebar_and_lesson_reader)."""
+    options = detect_hardware(
+        system=system,
+        machine=machine,
+        macos_version="14.0",
+        cuda_available=lambda: False,
+        mps_available=lambda: mps,
+        coreml_runtime_reason=lambda: None,
+    )
+    monkeypatch.setattr("app.ui.detect_hardware", lambda: options)
+    app = AppTest.from_function(sidebar_and_lesson_reader, default_timeout=60)
+    app.query_params[LESSON_PARAM] = "hardware"
+    if trained:
+        app.session_state[TRAINING_RUNS_KEY] = (_artifact(nn.Identity()),)
+    return app.run()
 
 
 def _hardware_app(
@@ -119,7 +178,7 @@ def test_without_coreml_testing_is_a_device_choice(monkeypatch: pytest.MonkeyPat
     assert app.sidebar.radio(key="training-gpu-unavailable").disabled
     inference = app.sidebar.radio(key="inference-device")
     assert inference.label == "Testing" and inference.options == ["CPU"]
-    assert "Lesson 8" in inference.help
+    assert inference.help == "Choose which hardware runs Test images."
     unavailable_gpu = app.sidebar.radio(key="inference-gpu-unavailable")
     assert unavailable_gpu.disabled and unavailable_gpu.value is None
     assert not [item for item in app.sidebar.checkbox if (item.key or "").startswith("inference-")]
@@ -144,7 +203,7 @@ def test_coreml_checkboxes_start_on_cpu_and_need_cpu_for_neural_engine(
     app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True)
     assert not app.exception
     testing = next(item for item in app.sidebar.markdown if item.value == "**Testing**")
-    assert "Lesson 8" in testing.proto.help
+    assert testing.proto.help == "Choose which hardware runs Test images."
     assert [
         (item.label, item.value)
         for item in app.sidebar.checkbox
@@ -243,7 +302,7 @@ def test_gpu_becoming_unavailable_disables_both_choices(monkeypatch: pytest.Monk
 def test_checked_hardware_runs_as_one_configuration_in_a_running_table(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True, trained=True)
+    app = _lesson_hardware_app(monkeypatch, "darwin", "arm64", mps=True, trained=True)
     calls = []
 
     def convert(model, names, images, precision):
@@ -303,7 +362,7 @@ def test_checked_hardware_runs_as_one_configuration_in_a_running_table(
 
 
 def test_measurement_failure_and_empty_selection(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True, trained=True)
+    app = _lesson_hardware_app(monkeypatch, "darwin", "arm64", mps=True, trained=True)
 
     def measure(export, model, image, *, backends):
         assert export is None and backends == ("cpu",)
@@ -319,7 +378,7 @@ def test_measurement_failure_and_empty_selection(monkeypatch: pytest.MonkeyPatch
 
 
 def test_conversion_and_verification_failures_are_reported(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True, trained=True)
+    app = _lesson_hardware_app(monkeypatch, "darwin", "arm64", mps=True, trained=True)
 
     def convert(model, names, images, precision):
         raise RuntimeError("Conversion failed")
@@ -338,7 +397,7 @@ def test_conversion_and_verification_failures_are_reported(monkeypatch: pytest.M
 
 
 def test_exploring_hardware_does_not_require_measurements(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True)
+    app = _lesson_hardware_app(monkeypatch, "darwin", "arm64", mps=True)
     assert not app.sidebar.checkbox(key="inference-CPU_AND_NE").disabled
     app.session_state[TRAINING_RUNS_KEY] = (_artifact(nn.Identity()),)
     app.run()

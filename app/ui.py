@@ -49,16 +49,9 @@ from app.examples import (
 from app.explanations import CONCEPTS
 from app.hardware import INFERENCE_LABELS, detect_hardware, inference_configuration
 from app.hardware_download import render_hardware_download
-from app.lesson_ui import (
-    HEADING_JUMP_KEY_PREFIX,
-    LESSONS_ANCHOR,
-    LabSnapshot,
-    render_curriculum,
-    scroll_to_heading,
-)
+from app.lesson_ui import HEADING_JUMP_KEY_PREFIX, scroll_to_heading
 from app.measure import RunRecord, make_run_record
 from app.model import LearningMode
-from app.observations import RunTrace
 from app.plots import plot_confusion, plot_history, plot_probabilities
 from app.training import (
     DEFAULT_AUGMENT,
@@ -237,14 +230,8 @@ h1#welcome-to-image-classifier-lab {{
     font-weight: 700;
 }}
 /* Extra room above each major section so it reads as a new part of the page. */
-.stElementContainer:has(:is(#{LESSONS_ANCHOR}, #{TRAINING_ANCHOR}, #{TESTING_ANCHOR})) {{
+.stElementContainer:has(:is(#{TRAINING_ANCHOR}, #{TESTING_ANCHOR})) {{
     margin-top: 1.5rem;
-}}
-/* Fixed-width buttons keep one row when there's room; check marks never change the wrap. */
-.st-key-lesson [role="radiogroup"] > button {{
-    flex: 0 0 auto;
-    min-width: 6rem;
-    padding-inline: 0.75rem;
 }}
 /* Scroll scripts come and go between reruns; keep them from taking up a row. */
 [data-testid="stLayoutWrapper"]:has(> [class*="st-key-{HEADING_JUMP_KEY_PREFIX}"]),
@@ -254,14 +241,13 @@ h1#welcome-to-image-classifier-lab {{
     height: 0;
     overflow: hidden;
 }}
-.st-key-lesson-panel [class*="st-key-done-"] [data-testid="stCheckbox"] > label {{
-    box-sizing: border-box;
-    min-width: 7.5rem;
-    min-height: 2.5rem;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid rgba(23, 32, 42, 0.2);
-    border-radius: 0.5rem;
+/* A quiet note where the video lesson will go; no box, border, or extra height. */
+.st-key-video-lesson-placeholder {{
+    margin-top: 0.5rem;
+}}
+.st-key-video-lesson-placeholder [data-testid="stCaptionContainer"] p {{
+    font-size: 0.8rem;
+    opacity: 0.6;
 }}
 .st-key-hardware-backward,
 .st-key-hardware-forward,
@@ -469,17 +455,28 @@ def main() -> None:
     st.markdown(_STYLES, unsafe_allow_html=True)
     st.title(WELCOME_TITLE)
     st.caption(
-        "Learn how vision and image classifiers work in eight short lessons (CC\u00a0BY\u00a04.0), "
-        "then train, test, and compare your own (MIT)."
+        "Learn how vision and image classifiers work, then train, test, and compare "
+        "your own (MIT; lesson text CC\u00a0BY\u00a04.0)."
     )
-    lesson_slot = st.container()
-    snapshot = _render_workspace(settings)
-    with lesson_slot:
-        render_curriculum(snapshot)
+    _render_video_lesson()
+    _render_workspace(settings)
 
 
-def _render_workspace(settings: Settings) -> LabSnapshot:
-    """Render both cards and pass the selected training run to the lessons."""
+VIDEO_LESSON_PLACEHOLDER = "Video lesson coming soon"
+
+
+def _render_video_lesson() -> None:
+    """Hold the spot between the welcome and Training for a future pre-recorded video.
+
+    For now this is one muted caption. To show the video later, replace the caption
+    here with the player; nothing else in the page flow needs to change.
+    """
+    with st.container(key="video-lesson-placeholder"):
+        st.caption(VIDEO_LESSON_PLACEHOLDER)
+
+
+def _render_workspace(settings: Settings) -> None:
+    """Render the Training and Testing cards."""
     st.subheader("Training", anchor=TRAINING_ANCHOR)
     runs: tuple[Artifact, ...] = st.session_state.get(TRAINING_RUNS_KEY, ())
     with st.container(key="training-card"):
@@ -489,7 +486,6 @@ def _render_workspace(settings: Settings) -> LabSnapshot:
         with _section("app-data"):
             groups, class_size = _render_training_data(source)
 
-        class_count = len(groups) if groups is not None else _slot_count(source)
         split: SplitData | None = None
         problem: tuple[str, str] | None = None
         if groups is not None:
@@ -519,7 +515,6 @@ def _render_workspace(settings: Settings) -> LabSnapshot:
                     st.session_state[TRAINING_RUNS_KEY] = runs
                     _prune_run_caches(runs)
 
-        records = tuple(run.record for run in runs)
         with _section(_TRAINING_HISTORY_ANCHOR):
             trained = _render_training_history(runs)
         with _section("app-results"):
@@ -530,24 +525,6 @@ def _render_workspace(settings: Settings) -> LabSnapshot:
                 _render_results(trained)
 
     _render_testing(trained, settings, training_runs=runs)
-    inputs = getattr(trained, "inputs", None)
-    return LabSnapshot(
-        class_count=class_count,
-        source=str(source),
-        mode=settings.mode,
-        batch_size=settings.batch_size,
-        val_percent=settings.val_percent,
-        seed=settings.seed,
-        device_label=settings.device_label,
-        device=settings.device,
-        trained=trained,
-        inference_backend=settings.inference_backend,
-        precision=settings.precision,
-        training_records=records,
-        shapes=tuple(groups) if source == "shapes" and groups else (),
-        trained_source=inputs.source if inputs else None,
-        latest_runs=tuple(RunTrace(run.run_id, run.mode, run.result.history) for run in runs[:2]),
-    )
 
 
 HistoryValue = str | int | float | None
@@ -700,12 +677,6 @@ def _ensure_state() -> None:
         st.session_state.next_class_id = 4
 
 
-def _slot_count(source: str) -> int:
-    if source in ("shapes", "public"):
-        return 3
-    return len(st.session_state.class_ids)
-
-
 def _sidebar() -> Settings:
     concepts = CONCEPTS
     st.sidebar.header("Settings")
@@ -737,7 +708,7 @@ def _sidebar() -> Settings:
         coreml_reason = next(
             option.reason for option in hardware.inference if option.key == "CPU_ONLY"
         )
-        testing_help = "Choose which hardware runs Test images and the measurements in Lesson 8."
+        testing_help = "Choose which hardware runs Test images."
         with st.container(key="hardware-forward"):
             if coreml_reason is None:
                 st.markdown("**Testing**", help=testing_help)
@@ -786,7 +757,7 @@ def _sidebar() -> Settings:
                 "Precision",
                 options=("float32", "float16"),
                 key="coreml_precision",
-                help="Choose Core ML precision for Testing and Lesson 8. float16 uses half "
+                help="Choose Core ML precision for Testing. float16 uses half "
                 "the weight storage of float32. PyTorch inference stays at float32.",
             )
 
