@@ -12,9 +12,9 @@ The lessons are hidden in the app for now. Their files remain in the repository 
 
 ## Using the classifier
 
-The **Training** and **Testing** cards each have **Images**, **History**, and **Results** sections. Train a ResNet-18 on drawings, a subset of CIFAR-10 (airplanes, automobiles and birds), or your own labeled images. Uploads start with three classes and support two to eight. Select a row in Training History to see its metrics and charts and to choose the model for Testing.
+The **Training** and **Testing** cards each have **Images**, **History**, and **Results** sections. Train a ResNet-18 on **Built-in fruits** (cartoon apples, oranges, and bananas), **Built-in scenes** (a subset of CIFAR-10: airplanes, automobiles, and birds), or **Upload your own** labeled images. Uploads start with three classes and support two to eight. Select a row in Training History to see its metrics and charts and to choose the model for Testing.
 
-Both cards offer **Class Size** for **Built-in shapes** and **Built-in images**: **Small** by default (10 per class, 30 total), **Medium** (50 per class, 150 total), or **Large** (100 per class, 300 total). Each size previews a different set of thumbnails. Training counts are before the validation split. Testing uses fresh shape renders or curated photos from the official CIFAR-10 test split. It excludes exact copies of training and validation images and requires the selected count in all three classes. You can try a mismatched collection to see what the model does when its classes don't fit.
+Both cards offer **Class Size** for **Built-in fruits** and **Built-in scenes**: **Small** by default (10 per class, 30 total), **Medium** (50 per class, 150 total), or **Large** (100 per class, 300 total). Each size previews a different set of thumbnails. Training counts are before the validation split. Testing uses fresh fruit drawings or curated photos from the official CIFAR-10 test split. It excludes exact copies of training and validation images and requires the selected count in all three classes. You can try a mismatched collection to see what the model does when its classes don't fit.
 
 For Testing uploads, add as many sets as you need and fill in **Class expected** for any set you want scored. Click **Test images** to classify the whole collection. Every image gets a prediction and confidence; only labeled images count toward test accuracy. In Results, choose an expected class or **Unlabeled**, then use the slider to browse images in that group.
 
@@ -155,7 +155,7 @@ app/model.py         ResNet-18 and the parameter counts
 app/training.py      the loop, metrics, prediction
 app/insights.py      a few sentences about the finished curves
 app/plots.py         loss, accuracy, confusion, class shares
-app/examples.py      the built-in shapes
+app/examples.py      the built-in fruits and scenes (and the older shape drawings)
 app/explanations.py  micro-lesson help for the sidebar settings
 app/content/         the lesson and explanation text, as TOML files (CC BY 4.0)
 app/content_files.py reads the content files and fills in the code's numbers
@@ -186,7 +186,9 @@ Tests build every model with `weights=None` and block the weight download, so th
 - Augmentation is a horizontal flip and a rotation of at most 15°.
 - Pretrained mode trains the new final layer. The ImageNet backbone, including its BatchNorm statistics, stays fixed. That is the contrast the page is built to show.
 - The optimizer is Adam for a fixed number of epochs.
-- The example drawings differ in color and in outline, so a short run has an easy signal. They are a teaching set.
+- The example drawings differ in color and in outline, so a short run has an easy signal. They are a teaching set. The built-in fruits are cartoon apples, oranges, and bananas drawn by the app, with variation in size, position, tilt, and shade. Apples and oranges look alike on purpose, so the classifier has something interesting to confuse.
+- The built-in scenes come from [CIFAR-10](https://www.cs.toronto.edu/~kriz/cifar.html) (Krizhevsky, 2009), a public dataset of 32×32 photos. The lab downloads the archive (about 170 MB) once, the first time Built-in scenes is chosen, and caches it. If the download fails, for example offline, the card shows an error and the other image options still work. CIFAR-10's authors ask that users cite their technical report; the dataset page states no separate license.
+- The pre-recorded video lesson planned for later uses fruits as one of its teaching tools, so the built-in fruits let learners connect the video with what they train and test here.
 
 ## Citation
 

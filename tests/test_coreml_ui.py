@@ -246,7 +246,7 @@ def test_collections_use_the_sidebar_backend_and_keep_prior_run_settings(
     monkeypatch.setattr("app.ui.coreml_predictor", prepare)
     monkeypatch.setattr("app.ui.predict_batch_probabilities", pytorch)
     app.sidebar.checkbox(key="inference-cpu").uncheck()
-    app.radio(key="testing-source").set_value("shapes").run()
+    app.radio(key="testing-source").set_value("fruits").run()
     assert app.button(key="test_image").disabled
     assert any("Select Testing hardware" in item.value for item in app.info)
     app.sidebar.checkbox(key="inference-cpu").check().run()

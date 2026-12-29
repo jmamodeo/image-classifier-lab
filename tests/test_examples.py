@@ -1,4 +1,4 @@
-"""The built-in shapes are deterministic and legal training data."""
+"""The built-in fruits and scenes are deterministic and legal training data."""
 
 from __future__ import annotations
 
@@ -17,10 +17,13 @@ from app.data import image_fingerprint, split_dataset
 from app.examples import (
     BUILTIN_CLASS_SIZES,
     EXAMPLE_IMAGES_PER_CLASS,
+    FRUIT_LABELS,
     PUBLIC_IMAGES_PER_CLASS,
     PUBLIC_LABELS,
     make_cifar_dataset,
     make_cifar_test_candidates,
+    make_fruit_dataset,
+    make_fruit_test_candidates,
     make_shape_dataset,
     make_shape_test_candidates,
     select_test_groups,
@@ -195,3 +198,39 @@ def test_a_corrupt_cifar_download_is_discarded(
         examples._open_cifar(tmp_path)
     assert not (tmp_path / MissingCIFAR10.filename).exists()
     assert not list(tmp_path.glob("*.part"))
+
+
+def test_fruits_are_stable_and_vary_within_each_class() -> None:
+    first = make_fruit_dataset()
+    second = make_fruit_dataset()
+    assert [group.label for group in first] == ["apple", "orange", "banana"] == list(FRUIT_LABELS)
+    assert all(len(group.images) == EXAMPLE_IMAGES_PER_CLASS for group in first)
+    for group, again in zip(first, second, strict=True):
+        assert all(image.size == (224, 224) for image in group.images)
+        assert [image.tobytes() for image in group.images] == [
+            image.tobytes() for image in again.images
+        ]
+        assert len({image.tobytes() for image in group.images}) == len(group.images)
+    drawings = {group.images[0].tobytes() for group in first}
+    assert len(drawings) == 3
+
+
+def test_fruits_can_be_split() -> None:
+    split = split_dataset(make_fruit_dataset(), 0.25, seed=0)
+    assert split.class_names == ("apple", "orange", "banana")
+    assert len(split.train_images) == 18
+    assert len(split.val_images) == 6
+
+
+def test_fruit_tests_are_disjoint_and_replace_seen_examples_with_reserves() -> None:
+    large = BUILTIN_CLASS_SIZES["Large"]
+    training = make_fruit_dataset(large)
+    candidates = make_fruit_test_candidates(large)
+    seen = {image_fingerprint(image) for group in training for image in group.images}
+    available = select_test_groups(candidates, frozenset(seen), images_per_class=large)
+    seen.add(image_fingerprint(available[0].images[0]))
+    groups = select_test_groups(candidates, frozenset(seen), images_per_class=large)
+    assert [group.label for group in groups] == [group.label for group in training]
+    assert [len(group.images) for group in groups] == [100, 100, 100]
+    heldout = [image_fingerprint(image) for group in groups for image in group.images]
+    assert len(set(heldout)) == 300 and not set(heldout) & seen

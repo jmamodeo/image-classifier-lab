@@ -42,8 +42,8 @@ from app.examples import (
     BUILTIN_CLASS_SIZES,
     make_cifar_dataset,
     make_cifar_test_candidates,
-    make_shape_dataset,
-    make_shape_test_candidates,
+    make_fruit_dataset,
+    make_fruit_test_candidates,
     select_test_groups,
 )
 from app.explanations import CONCEPTS
@@ -93,9 +93,9 @@ _TEST_PROGRESS_INTERVAL = 8
 _TEST_CLASS_LABEL = "Class expected"
 UPLOAD_TYPES = ["png", "jpg", "jpeg", "webp", "bmp"]
 SOURCE_LABELS = {
-    "shapes": "Built-in shapes",
-    "public": "Built-in images",
-    "upload": "Upload images",
+    "fruits": "Built-in fruits",
+    "scenes": "Built-in scenes",
+    "upload": "Upload your own",
 }
 _DOWNLOAD_MESSAGE = (
     "Could not download the ImageNet weights for transfer mode. Check the network "
@@ -883,7 +883,7 @@ def _render_training_data(source: str) -> tuple[list[LabeledImages] | None, str 
 
 def _builtin_groups(source: str, images_per_class: int) -> list[LabeledImages] | None:
     try:
-        pool = _cached_shape_image_groups() if source == "shapes" else _public_image_groups()
+        pool = _cached_fruit_image_groups() if source == "fruits" else _scene_image_groups()
         groups = [LabeledImages(group.label, group.images[:images_per_class]) for group in pool]
     except (DatasetError, RuntimeError, urllib.error.URLError, TimeoutError, OSError) as exc:
         st.error(str(exc))
@@ -904,24 +904,24 @@ def _builtin_groups(source: str, images_per_class: int) -> list[LabeledImages] |
 
 
 @st.cache_resource
-def _cached_shape_image_groups(*, testing: bool = False) -> list[LabeledImages]:
+def _cached_fruit_image_groups(*, testing: bool = False) -> list[LabeledImages]:
     if testing:
-        return make_shape_test_candidates(_BUILTIN_POOL_SIZE)
-    return make_shape_dataset(_BUILTIN_POOL_SIZE)
+        return make_fruit_test_candidates(_BUILTIN_POOL_SIZE)
+    return make_fruit_dataset(_BUILTIN_POOL_SIZE)
 
 
 @st.cache_resource(show_spinner="Downloading the public CIFAR-10 dataset...")
-def _cached_public_image_groups(*, testing: bool = False) -> list[LabeledImages]:
+def _cached_scene_image_groups(*, testing: bool = False) -> list[LabeledImages]:
     return make_cifar_test_candidates() if testing else make_cifar_dataset(_BUILTIN_POOL_SIZE)
 
 
-def _public_image_groups(*, testing: bool = False) -> list[LabeledImages]:
+def _scene_image_groups(*, testing: bool = False) -> list[LabeledImages]:
     try:
-        return _cached_public_image_groups(testing=testing)
+        return _cached_scene_image_groups(testing=testing)
     except (RuntimeError, urllib.error.URLError, OSError) as exc:
         raise RuntimeError(
-            "Could not download the public CIFAR-10 dataset. Check your network connection "
-            "and try Built-in images again."
+            "Could not download the public CIFAR-10 dataset for Built-in scenes. Check your "
+            "network connection and try Built-in scenes again, or choose Built-in fruits."
         ) from exc
 
 
@@ -1306,9 +1306,9 @@ def _render_testing_examples(
 ) -> tuple[list[TestingImage], bool]:
     try:
         candidates = (
-            _cached_shape_image_groups(testing=True)
-            if source == "shapes"
-            else _public_image_groups(testing=True)
+            _cached_fruit_image_groups(testing=True)
+            if source == "fruits"
+            else _scene_image_groups(testing=True)
         )
     except (DatasetError, RuntimeError) as exc:
         st.error(str(exc))
