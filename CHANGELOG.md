@@ -4,6 +4,7 @@
 
 ### Changed
 
+- The "?" help beside each Settings control in the sidebar (Training and Testing hardware, Precision, Learning mode, Learning rate, Batch size, Training epochs, Validation split, Shuffle, Augment, and Random seed) is now a short micro lesson. Each starts from an everyday example and explains in plain language what the setting is and what changing it does. The Learning rate help also says what Adam is.
 - The Lessons section (its heading, progress bar, lesson picker, lesson material, and interactive lesson widgets) is no longer shown in the app for now. In its place, between the welcome and **Training**, a quiet caption reads **Video lesson coming soon**, where a pre-recorded video lesson will go later. The lesson documents in `app/content/lessons/` and the lesson reader in `app/lesson_ui.py` stay in the repository.
 - The welcome subtitle under **Welcome to Image Classifier Lab** was removed.
 - The **Testing** hardware and **Precision** help in the sidebar no longer refer to the measurements in Lesson 8.

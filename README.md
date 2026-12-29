@@ -136,7 +136,7 @@ The seed sets initialization, the holdout, the shuffle order, and the augmentati
 
 Batch size starts at 2. ResNet-18's BatchNorm layers need more than one image in a batch. If the last training batch would be a single image, that image waits for another epoch rather than producing a NaN loss.
 
-One-line help on the sidebar controls still defines the setting under the cursor. The lessons, kept in the repository, are the longer explanation.
+The "?" help on each sidebar control opens a short micro lesson. Like the lessons, it starts from an everyday experience and then explains in plain language what the setting is and what changing it does. The lessons, kept in the repository, go further.
 
 ## Layout
 
@@ -156,7 +156,7 @@ app/training.py      the loop, metrics, prediction
 app/insights.py      a few sentences about the finished curves
 app/plots.py         loss, accuracy, confusion, class shares
 app/examples.py      the built-in shapes
-app/explanations.py  one-line help for the sidebar settings
+app/explanations.py  micro-lesson help for the sidebar settings
 app/content/         the lesson and explanation text, as TOML files (CC BY 4.0)
 app/content_files.py reads the content files and fills in the code's numbers
 app/ui.py            the page

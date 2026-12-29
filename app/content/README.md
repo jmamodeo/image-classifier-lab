@@ -8,7 +8,8 @@ shown by the app:
   through `[[blocks]]`, and ends with one `[investigation]` using the classifier.
   The file number sets the order;
   keep the topic `key` stable for shared links and **Mark explored**.
-- `concepts.toml` holds the caption and panel text for each control.
+- `concepts.toml` holds the "?" help tooltip text for each control, written as a
+  short micro lesson, and the longer panel text for most controls.
 
 Start with what the reader can see or try. Explain an idea before naming it.
 Use `visual` to pair a block with an illustration or a real observation in

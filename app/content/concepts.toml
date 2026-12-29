@@ -1,8 +1,18 @@
+[hardware_training]
+title = "Training hardware"
+summary = """A cook working alone does every step in turn, while a team can chop many vegetables at once. The **CPU** is the computer's general-purpose processor, good at many kinds of jobs. A **GPU** is a processor built to do many small calculations at once, which suits the math of training a network. This setting picks which one trains your next model. A GPU can often finish sooner, but not always with small batches. If GPU is greyed out, this computer doesn't offer one the lab can use."""
+
+[hardware_testing]
+title = "Testing hardware"
+summary = """Once you've learned a recipe, cooking it is different work from learning it. Testing uses a trained model to name images without changing what it learned, and this setting picks the hardware. The **CPU** and **GPU** are the processors used for training. On a Mac with Apple's Core ML software, you can tick more than one, including the **Neural Engine**, a chip built for tasks like this. Core ML then chooses where each part runs, so ticking more boxes may not be faster. On other computers, Testing is a choice between CPU and GPU."""
+
+[hardware_precision]
+title = "Precision"
+summary = """Writing 3.14159 is more exact than writing 3.14, but it takes more room. **Precision** is how many digits are used to store each of the model's learned numbers, called weights. **float32** keeps more digits; **float16** keeps fewer and uses about half the storage, which can change predictions slightly. This setting matters only when Testing runs on Core ML, which happens on a Mac when you tick more than one Testing device. Training, and Testing on the CPU or GPU alone, always use float32."""
+
 [transfer_learning]
 title = "Transfer learning and training from scratch"
-summary = """\
-  Pretrained trains a new final layer on a frozen ImageNet backbone. From Scratch \
-  trains every layer from random weights."""
+summary = """If you've watched birds for years, you already know beaks, wings and feathers, so learning a new bird may take only a small clue. **Pretrained** works like that: it starts from a ResNet-18 that already learned from ImageNet, a huge collection of everyday photos, and trains only a new final layer for your classes. **From Scratch** is like starting with no experience: the same network begins with random connections, and every layer learns from your images. Pretrained often does well with few images; From Scratch shows learning everything from the start."""
 body = [
   """\
     Pretrained mode starts from a ResNet-18 trained on ImageNet, a large set of \
@@ -30,7 +40,7 @@ body = [
 
 [learning_rate]
 title = "Learning rate"
-summary = "The size of the step Adam takes after each batch."
+summary = """Tossing a ball at a basket, you adjust your next throw after each miss. Tiny adjustments take forever, and huge ones send the ball sailing past. The **learning rate** is how big an adjustment the network makes to its connections after each batch. **Adam** is the method that makes those adjustments; it tracks recent ones so each step is steadier. The default, {default_learning_rate}, suits Adam here. A larger rate can learn faster but may overshoot, making the loss jump or the run stop. A smaller rate is slower but gentler."""
 body = [
   """\
     The learning rate is the size of the step Adam takes after each batch. A \
@@ -43,7 +53,7 @@ body = [
 
 [batch_size]
 title = "Batch size"
-summary = "How many images are scored before each weight update."
+summary = """A teacher could grade one quiz and adjust the lesson, or look over a whole stack before adjusting once. **Batch size** is how many training images the network studies before each adjustment to its connections. Smaller batches adjust more often, but each adjustment is noisier, based on just a few images. Larger batches give steadier adjustments and fewer of them per pass, and they use more memory. The default is {default_batch_size}. The smallest allowed is {min_batch_size}, because part of this network can't learn from a batch of one image."""
 body = [
   """\
     The batch size is how many images the model scores before each weight \
@@ -57,7 +67,7 @@ body = [
 
 [epochs]
 title = "Epochs"
-summary = "How many times the model walks through the training images."
+summary = """You rarely learn a song by hearing it once; each time through, you catch a little more. An **epoch** is one pass through all the training images. More epochs give the network more chances to improve, but also more chances to memorize those exact images instead of learning what makes each class different. The default is {default_epochs}, and the slider stops at {max_epochs} so a run stays short enough to watch. If the validation results stop improving while training keeps improving, extra epochs aren't helping."""
 body = [
   """\
     An epoch is one pass through the training images. More epochs give the \
@@ -69,7 +79,7 @@ body = [
 
 [validation]
 title = "Validation split"
-summary = "A fraction of each class is held out and never used for updates."
+summary = """To check real learning, a teacher uses questions that weren't on the practice sheet. The **validation split** is the share of each class set aside before training and never used to adjust the network. After each epoch, the lab tests the network on them, showing whether it learned something that works beyond its training images. The default is {default_val_percent}%. A bigger split gives a steadier check but leaves fewer images to learn from. Each class keeps at least one training and one validation image, so the actual share can differ slightly."""
 body = [
   """\
     Before training, each class is split into images the optimizer can learn \
@@ -101,7 +111,7 @@ body = [
 
 [augmentation]
 title = "Augmentation"
-summary = "Training images are flipped and slightly rotated again every epoch."
+summary = """You still recognize a friend if they tilt their head or you see them in a mirror. **Augment** shows the network slightly changed versions of its training images: each time one is loaded, it may be flipped left to right ({flip_percent} of the time) and is tilted by up to {rotation_degrees} degrees. Each epoch brings new changes, so the network learns what stays the same instead of memorizing exact pictures. It starts on. Held-out validation images and the images you test later are never flipped or tilted."""
 body = [
   """\
     Each time a training image is loaded, it may be flipped left-right \
@@ -126,7 +136,7 @@ body = [
 
 [seed]
 title = "Seed"
-summary = "Fixes the random choices so a run can be repeated."
+summary = """Dealing cards from a deck shuffled the same way gives the same hands. Training makes random choices too: starting connections, held-out images, batch order, and flips and tilts. The **random seed** is a number that fixes all of those choices. Keep the seed the same to repeat a run or to compare two settings fairly, so a difference comes from the setting, not from luck. Change it to see how much the result depends on those random choices. On a CPU a run repeats exactly; on a GPU it can differ slightly."""
 body = [
   """\
     The seed fixes the random choices in a run: the initial weights, which \
@@ -138,7 +148,7 @@ body = [
 
 [shuffle]
 title = "Shuffle"
-summary = "Puts the training images in a new order every epoch."
+summary = """If flash cards are always stacked topic by topic, you practice one topic in a row and then switch, which can throw off your rhythm. **Shuffle** mixes the training images into a new order every epoch, so each batch is a varied mix of classes and the adjustments don't swing from one class to the next. It starts on, and it's usually best to leave it on. Turning it off keeps the images in the same order every epoch."""
 body = [
   """\
     Shuffle puts the training images in a new order every epoch. Leave it on. \

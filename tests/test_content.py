@@ -107,3 +107,27 @@ def test_fill_uses_the_values_it_is_given() -> None:
 def test_fill_rejects_unknown_or_formatted_placeholders(template: str) -> None:
     with pytest.raises(ValueError, match="unknown placeholder"):
         fill(template, {"image_size": 96})
+
+
+SIDEBAR_HELP = (
+    "hardware_training",
+    "hardware_testing",
+    "hardware_precision",
+    "transfer_learning",
+    "learning_rate",
+    "batch_size",
+    "epochs",
+    "validation",
+    "shuffle",
+    "augmentation",
+    "seed",
+)
+
+
+@pytest.mark.parametrize("key", SIDEBAR_HELP)
+def test_sidebar_help_is_a_short_micro_lesson(key: str) -> None:
+    summary = explanations.CONCEPTS[key].summary
+    words = summary.split()
+    assert 40 <= len(words) <= 100, len(words)
+    assert summary.count(". ") >= 2
+    assert not re.search(r"Lesson \d", summary)
