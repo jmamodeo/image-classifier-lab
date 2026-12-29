@@ -136,8 +136,8 @@ def test_source_options_include_public_labeled_images(monkeypatch: pytest.Monkey
     monkeypatch.setattr(ui, "_scene_image_groups", lambda: groups)
     app = new_app().run()
     assert app.radio(key="source").options == [
-        "Built-in fruits",
-        "Built-in scenes",
+        "Simple images",
+        "Complex images",
         "Upload your own",
     ]
     app.radio(key="source").set_value("scenes").run()
@@ -449,7 +449,7 @@ def test_training_renders_the_results(trained_app: AppTest) -> None:
     assert list(run_table["Batch size"]) == [2]
     assert list(run_table["Training hardware"]) == ["CPU"]
     assert list(run_table["Training precision"]) == ["float32"]
-    assert list(run_table["Training image source"]) == ["Built-in fruits"]
+    assert list(run_table["Training image source"]) == ["Simple images"]
     assert list(run_table["Training class size"]) == ["Small"]
     assert list(run_table["Images before split"]) == [3 * IMAGES_PER_CLASS]
     assert list(run_table["Validation split (%)"]) == [50]
@@ -685,7 +685,7 @@ def test_testing_runs_a_mismatched_collection_without_changing_training_source(
     app.button(key="test_image").click().run()
     assert not app.exception
     assert calls == [1] * (30 + ui.WARMUP_RUNS)
-    assert app.dataframe[1].value["Testing image source"].tolist() == ["Built-in scenes"]
+    assert app.dataframe[1].value["Testing image source"].tolist() == ["Complex images"]
     assert app.dataframe[1].value["Testing class size"].tolist() == ["Small"]
     assert by_label(app.metric, "Test accuracy").value == "0.0%"
     assert not any(text.startswith("This model cannot predict:") for text in texts(app.caption))
@@ -697,7 +697,7 @@ def test_testing_runs_a_mismatched_collection_without_changing_training_source(
     fields = [app.text_input(key=f"test-label-fruits-{index}") for index in range(1, 4)]
     assert [field.value for field in fields] == ["apple", "orange", "banana"]
     assert all(field.disabled for field in fields)
-    assert app.dataframe[1].value["Testing image source"].tolist() == ["Built-in scenes"]
+    assert app.dataframe[1].value["Testing image source"].tolist() == ["Complex images"]
     assert len(calls) == 30 + ui.WARMUP_RUNS
 
 
@@ -827,7 +827,7 @@ def test_histories_select_new_runs_and_restore_older_results(
     assert testing_history["Model training run"].tolist() == [9, 1]
     assert testing_history["Learning mode"].tolist() == ["From Scratch", "Pretrained"]
     assert testing_history["Training hardware"].tolist() == ["CPU", "GPU"]
-    assert testing_history["Training image source"].tolist() == ["Built-in fruits"] * 2
+    assert testing_history["Training image source"].tolist() == ["Simple images"] * 2
     assert testing_history["Training class size"].tolist() == ["Small"] * 2
     assert testing_history["Random seed"].tolist() == [19, 0]
     assert testing_history["Validation split (%)"].tolist() == [25, 50]

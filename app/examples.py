@@ -3,11 +3,11 @@
 The fruits are synthetic cartoon drawings: apples, oranges, and bananas on a
 light background, in the same simple drawn style as the older shape drawings.
 Each picture varies in size, position, tilt, and shade. Apples and oranges
-are both round and share a stem and leaf, so they differ mostly in color and
-in the apple's small dent, which gives the classifier something interesting
-to get wrong. These are drawings, not a benchmark. The built-in scenes are a
-small labeled subset of the public CIFAR-10 dataset (airplanes, automobiles,
-and birds), downloaded once and cached.
+are both round, so they differ in color and in the apple's small dent, stem,
+and leaf; oranges are plain round fruit. This gives the classifier something
+interesting to get wrong. These are drawings, not a benchmark. The built-in
+scenes are a small labeled subset of the public CIFAR-10 dataset (airplanes,
+automobiles, and birds), downloaded once and cached.
 
 The shape drawings stay here because the hidden lesson figures still use them.
 """
@@ -383,7 +383,7 @@ def _fruit_radius(rng: random.Random, size: int) -> float:
 def _draw_round_fruit(
     rng: random.Random, size: int, *, apple: bool
 ) -> tuple[Image.Image, float, float, float, float]:
-    """Draw an apple or an orange body with its stem and leaf.
+    """Draw an apple with its stem and leaf, or a plain round orange.
 
     Returns the image and the body's center, radius, and tilt, for details added later.
     """
@@ -411,26 +411,29 @@ def _draw_round_fruit(
     fill = _vary(rng, (206, 44, 48), 10) if apple else _vary(rng, (240, 140, 30), 10)
     draw.polygon(body, fill=fill, outline=_FRUIT_INK, width=width)
 
-    top = _rotate([(cx, cy - radius * 0.86)], tilt, cx, cy)[0]
-    stem_length = radius * rng.uniform(0.32, 0.45)
-    stem_end = _rotate([(cx + radius * 0.06, cy - radius * 0.86 - stem_length)], tilt, cx, cy)[0]
-    draw.line([top, stem_end], fill=(110, 72, 40), width=int(width * 1.3))
+    if apple:
+        top = _rotate([(cx, cy - radius * 0.86)], tilt, cx, cy)[0]
+        stem_length = radius * rng.uniform(0.32, 0.45)
+        stem_end = _rotate([(cx + radius * 0.06, cy - radius * 0.86 - stem_length)], tilt, cx, cy)[
+            0
+        ]
+        draw.line([top, stem_end], fill=(110, 72, 40), width=int(width * 1.3))
 
-    leaf_base = ((top[0] + stem_end[0]) / 2, (top[1] + stem_end[1]) / 2)
-    leaf_length = radius * rng.uniform(0.45, 0.6)
-    leaf = []
-    for index in range(30):
-        t = 2 * math.pi * index / 30
-        leaf.append(
-            (
-                leaf_base[0] + leaf_length * 0.5 * (1 + math.cos(t)),
-                leaf_base[1] + leaf_length * 0.2 * math.sin(t),
+        leaf_base = ((top[0] + stem_end[0]) / 2, (top[1] + stem_end[1]) / 2)
+        leaf_length = radius * rng.uniform(0.45, 0.6)
+        leaf = []
+        for index in range(30):
+            t = 2 * math.pi * index / 30
+            leaf.append(
+                (
+                    leaf_base[0] + leaf_length * 0.5 * (1 + math.cos(t)),
+                    leaf_base[1] + leaf_length * 0.2 * math.sin(t),
+                )
             )
+        leaf = _rotate(leaf, tilt + rng.uniform(-25, -10), *leaf_base)
+        draw.polygon(
+            leaf, fill=_vary(rng, (76, 150, 62), 10), outline=_FRUIT_INK, width=max(2, width // 2)
         )
-    leaf = _rotate(leaf, tilt + rng.uniform(-25, -10), *leaf_base)
-    draw.polygon(
-        leaf, fill=_vary(rng, (76, 150, 62), 10), outline=_FRUIT_INK, width=max(2, width // 2)
-    )
     return image, cx, cy, radius, tilt
 
 

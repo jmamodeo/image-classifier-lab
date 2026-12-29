@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops
 
 from app import examples
 from app.data import image_fingerprint, split_dataset
@@ -213,6 +213,37 @@ def test_fruits_are_stable_and_vary_within_each_class() -> None:
         assert len({image.tobytes() for image in group.images}) == len(group.images)
     drawings = {group.images[0].tobytes() for group in first}
     assert len(drawings) == 3
+
+
+def test_apples_have_a_stem_and_leaf_and_oranges_are_plain() -> None:
+    def measure(image: Image.Image) -> tuple[int, bool]:
+        background = image.getpixel((0, 0))
+        box = ImageChops.difference(image, Image.new("RGB", image.size, background)).getbbox()
+        assert box is not None
+        body_top = next(
+            y
+            for y in range(image.height)
+            if any(
+                (pixel := image.getpixel((x, y)))[0] > 150 and pixel[0] > pixel[2] + 80
+                for x in range(image.width)
+            )
+        )
+        colors = image.getcolors(image.width * image.height) or []
+        green = any(g > r + 30 and g > b + 30 for _, (r, g, b) in colors)
+        return body_top - box[1], green
+
+    for groups in (make_fruit_dataset(), make_fruit_test_candidates(4)):
+        apples, oranges, _bananas = groups
+        for image in apples.images:
+            above_body, green = measure(image)
+            # The stem rises above the body, and the leaf is green.
+            assert above_body > 20
+            assert green
+        for image in oranges.images:
+            above_body, green = measure(image)
+            # Nothing but the outline sits above a plain round orange.
+            assert above_body <= 10
+            assert not green
 
 
 def test_fruits_can_be_split() -> None:

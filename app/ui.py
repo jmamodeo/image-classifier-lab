@@ -93,8 +93,8 @@ _TEST_PROGRESS_INTERVAL = 8
 _TEST_CLASS_LABEL = "Class expected"
 UPLOAD_TYPES = ["png", "jpg", "jpeg", "webp", "bmp"]
 SOURCE_LABELS = {
-    "fruits": "Built-in fruits",
-    "scenes": "Built-in scenes",
+    "fruits": "Simple images",
+    "scenes": "Complex images",
     "upload": "Upload your own",
 }
 _DOWNLOAD_MESSAGE = (
@@ -920,8 +920,8 @@ def _scene_image_groups(*, testing: bool = False) -> list[LabeledImages]:
         return _cached_scene_image_groups(testing=testing)
     except (RuntimeError, urllib.error.URLError, OSError) as exc:
         raise RuntimeError(
-            "Could not download the public CIFAR-10 dataset for Built-in scenes. Check your "
-            "network connection and try Built-in scenes again, or choose Built-in fruits."
+            "Could not download the public CIFAR-10 dataset for Complex images. Check your "
+            "network connection and try Complex images again, or choose Simple images."
         ) from exc
 
 
