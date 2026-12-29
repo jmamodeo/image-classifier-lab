@@ -40,7 +40,7 @@ body = [
 
 [learning_rate]
 title = "Learning rate"
-summary = """Tossing a ball at a basket, you adjust your next throw after each miss. Tiny adjustments take forever, and huge ones send the ball sailing past. The **learning rate** is how big an adjustment the network makes to its connections after each batch. **Adam** is the method that makes those adjustments; it tracks recent ones so each step is steadier. The default, {default_learning_rate}, suits Adam here. A larger rate can learn faster but may overshoot, making the loss jump or the run stop. A smaller rate is slower but gentler."""
+summary = """Tossing a ball at a basket, you adjust your next throw after each miss. Tiny adjustments take forever, and huge ones send the ball sailing past. The **learning rate** is how big an adjustment the network makes to its connections after each batch. **Adam** is the method that makes those adjustments; it tracks recent ones to make informed future steps. The default, {default_learning_rate}, suits Adam here. A larger rate can learn faster but may overshoot, making the loss jump or the run stop. A smaller rate is slower but gentler."""
 body = [
   """\
     The learning rate is the size of the step Adam takes after each batch. A \
