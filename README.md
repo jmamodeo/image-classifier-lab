@@ -2,42 +2,13 @@
 
 [![CI](https://github.com/jmamodeo/image-classifier-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/jmamodeo/image-classifier-lab/actions/workflows/ci.yml)
 
-Train an image classifier, try it on new pictures, and compare runs on your own hardware. Start with **Lessons**, or scroll down to **Training** or **Testing**.
+Train an image classifier, try it on new pictures, and compare runs on your own hardware, starting with **Training** and then **Testing**.
 
-Eight lessons use vision neuroscience to explain how a classifier works, starting with everyday experiences like catching a ball or recognizing a friend. You use the same Streamlit lab throughout. The lessons don't change your settings, start runs for you, or limit which controls you can use. No programming experience is needed.
+Lessons that use vision neuroscience to explain how a classifier works are hidden for now; a short video lesson will take their place. No programming experience is needed.
 
 ## The curriculum
 
-If light stops at the back of your eye, how does the picture get any farther? In Lesson 1, move a bright spot. The total number of pulses in the drawing stays the same, but a different group of cells sends the most pulses. Then try turning an X into a plus sign without changing any of the nine numbers that make up the picture.
-
-![Lesson 1 illustration: a spot at the top of a card falls near the bottom of the retina. The three rows show 2, 2 and 7 pulses in the same interval.](docs/light.png)
-
-Pick any numbered lesson, or share its address (for example, `?lesson=convolutions` for Lesson 3). The title and summary are always visible. Open **Lesson material**, which is collapsed by default, to go from a familiar experience to an investigation in the classifier. **Mark explored** adds a check mark beside the lesson in the picker and updates the count out of eight for this session. You can uncheck it at any time. There are no quizzes or prerequisites.
-
-| Lesson | Starting point | In the lab |
-| --- | --- | --- |
-| 1. From light to numbers | How can electrical signals carry a picture? | Choose **Built-in shapes** and inspect the red, green and blue values across the edge of a drawing. No training yet. |
-| 2. The artificial neuron | Do all incoming signals have the same influence? | Train a **Small** shapes model using **Pretrained**. Turn down one connection on paper and see what happens to a real score. |
-| 3. From edges to objects | How much of a curve do you need to see to recognize it? | Follow a picture through an early filter and a later layer of the model you trained. |
-| 4. Learning from experience | Your throw fell short. How much harder should you throw next time? | Change only the learning rate between runs and compare the training and validation curves. |
-| 5. Learning versus memorizing | How do you recognize a dog you've never met? | Test on fresh shapes. Then try a red circle and an identical blue copy. Does the answer change? |
-| 6. A lifetime of learning | How much did you already know the first time you saw a new kind of bird? | Choose **Built-in images** and **Large**. Train twice, first **Pretrained**, then **From Scratch**. Compare accuracy as time goes by. |
-| 7. When perception goes wrong | How can you be so sure it's your friend and still be wrong? | Give a shapes model and a photo model the same bird. Compare each choice, its confidence and the mistakes across the collection. |
-| 8. The physical cost of intelligence | What work is left each time you recognize a familiar face? | Change training batch size, then time one model on two sizes of test collection. Try other devices or precision settings where available. |
-
-The eye and the pulse counts are illustrations, not recordings. When a lesson shows a model's scores, filters or mistakes, it uses the run selected in **Training History**. Trying a different weight or color in a lesson doesn't edit the model, replace a picture or add a run to **Testing History**.
-
-### Comparing the two newest runs
-
-By the time a friend points out the stripe above a bird's eye, you've spent years learning what beaks, wings and feathers look like. Lesson 6 asks what a similar head start buys a classifier. In **Pretrained**, earlier layers have learned from photographs and stay fixed while a new last layer learns your labels. In **From Scratch**, all layers start with random weights and can change. Both the starting point and how much can change are different.
-
-As soon as there are two successful training runs, Lesson 6 automatically plots the **newest two**, even if you made them before opening the lesson or used the same mode twice. Each new run replaces the older one on the graph. Selecting another model or testing pictures doesn't change the pair.
-
-Each point shows how many of the pictures set aside for validation the model got right after one more pass. The clock adds up training and validation time for that run, just like **Total training time** in Training History. It excludes setup, downloads and the extra step that refreshes stored averages in From Scratch. The table below the graph gives the same results in numbers.
-
-Here's an example with two **From Scratch** CPU runs on Small shapes. Run 4 used batches of 2 and Run 5 used batches of 8. Both got all six validation drawings right by the second pass. After just one pass, they looked quite different.
-
-![Run 5 got 100% after about 1.5 seconds and again at 2.8 seconds. Run 4 got 50% at 1.9 seconds and 100% at 3.8 seconds.](docs/run-comparison.png)
+The lessons are hidden in the app for now. Their files remain in the repository in [`app/content/lessons/`](app/content/lessons/).
 
 ## Using the classifier
 
@@ -51,7 +22,7 @@ Each successful run goes to the top of its History table and is selected automat
 
 ## What a run looks like
 
-These screenshots show an earlier version of the lab, with eight drawings per class. The old **Transfer** and **Novel** labels now read **Pretrained** and **From Scratch**. Lesson 6 shows how many numbers the model can adjust for three classes: 1,539 in Pretrained mode and all 11,178,051 in From Scratch mode.
+These screenshots show an earlier version of the lab, with eight drawings per class. The old **Transfer** and **Novel** labels now read **Pretrained** and **From Scratch**. For three classes, the model adjusts 1,539 numbers in **Pretrained** mode and all 11,178,051 in **From Scratch** mode.
 
 ![Built-in circles, squares, and triangles, the parameter cards, and four augmented draws of a training square beside the validation square.](docs/augmentation.png)
 
@@ -59,7 +30,7 @@ On this five-epoch Pretrained run, mean loss fell on both sets. Training loss en
 
 ![Mean loss and accuracy for five epochs of transfer training on the built-in shapes.](docs/curves.png)
 
-The same run averaged 1.07 seconds per training epoch and 16.8 images per second. The current lab shows these measurements in Lesson 8. They describe one run on one CPU, not a benchmark.
+The same run averaged 1.07 seconds per training epoch and 16.8 images per second. These numbers describe one run on one CPU, not a benchmark. The current lab shows **Total training time** in Training History and Training Results.
 
 ![After training: the timing line, the parameter sentence, and the loss and accuracy charts.](docs/run.png)
 
@@ -71,7 +42,7 @@ A new image takes the validation path: resize and normalize, with no flip and no
 
 ![A held-out circle classified as circle at 94.5% softmax share.](docs/prediction.png)
 
-After training, choose **Precision** in the **Hardware** sidebar and click **Compare Core ML precision** in Lesson 8 to see the selected model's package size and verification results. Core ML verification and timing require macOS; PyTorch timing does not.
+Before testing, choose **Precision** in the **Hardware** sidebar to set float32 or float16 for Core ML. PyTorch inference always uses float32.
 
 The earlier run used Pretrained mode, CPU, Adam at learning rate 0.001, batch size 4, 5 epochs, 20% holdout, seed 0, shuffle and augmentation on.
 
@@ -79,13 +50,11 @@ The earlier run used Pretrained mode, CPU, Adam at learning rate 0.001, batch si
 
 The **Hardware** sidebar has **Training**, **Testing**, and **Precision** controls. Training always uses float32 on CPU, CUDA, or Metal (MPS). **Test images** runs the selected Training History model on the chosen **Testing** hardware, even if it trained on a different device. Unavailable choices are disabled.
 
-The **Testing** hardware controls apply to both collections and Lesson 8. CPU or GPU alone runs on float32 PyTorch, as in training. Combinations run on Core ML at the selected precision: CPU + GPU uses CPU_AND_GPU, CPU + Neural Engine uses CPU_AND_NE, and all three use ALL. Neural Engine requires CPU, Apple silicon, and Core ML. Core ML chooses where each layer runs, so a combination may not be faster. Without Core ML, Testing is a CPU/GPU choice like Training. The default is CPU.
+The **Testing** hardware controls apply to all Testing image collections, both built-in and uploaded. CPU or GPU alone runs on float32 PyTorch, as in training. Combinations run on Core ML at the selected precision: CPU + GPU uses CPU_AND_GPU, CPU + Neural Engine uses CPU_AND_NE, and all three use ALL. Neural Engine requires CPU, Apple silicon, and Core ML. Core ML chooses where each layer runs, so a combination may not be faster. Without Core ML, Testing is a CPU/GPU choice like Training. The default is CPU.
 
-To compare the wait, run the same collection and model with different Testing hardware. Every backend handles one image at a time. **Total testing time** includes setup, warm-up, and preparing saved previews; **Time per image** measures image preparation and prediction after warm-up. In Lesson 8, **Measure on-device inference** times repeated predictions on one validation image. Switch precision there to compare size, median latency, top-1 agreement, and the largest probability difference against float32 PyTorch.
+To compare the wait, run the same collection and model with different Testing hardware. Every backend handles one image at a time. Testing reports total testing time and time per image. **Total testing time** includes setup, warm-up, and preparing saved previews; **Time per image** measures image preparation and prediction after warm-up.
 
-Lesson 8 compares the space needed for the model's weights with the sizes of the results returned by its layers, using the current class count and batch size. More pictures in a batch mean more results but no extra weights. The results aren't all kept at once, so adding their sizes is not a measurement of peak memory.
-
-Images per second come from the run: training images scored, divided by the time spent in the training pass, including loading the images and the optimizer step. Validation time is reported separately. When the run used CUDA, the page also reports the allocator's peak. CPU and Metal GPU (MPS) runs do not invent a peak.
+**Compare Core ML precision** and **Measure on-device inference** are unavailable while the lessons are hidden.
 
 This earlier Hardware panel on an Intel Mac Pro (Xeon W-3245, AMD Radeon Pro W5700X, macOS 26.5.2) predates the current device controls:
 
@@ -167,14 +136,14 @@ The seed sets initialization, the holdout, the shuffle order, and the augmentati
 
 Batch size starts at 2. ResNet-18's BatchNorm layers need more than one image in a batch. If the last training batch would be a single image, that image waits for another epoch rather than producing a NaN loss.
 
-One-line help on the sidebar controls still defines the setting under the cursor. The lessons are the longer explanation.
+One-line help on the sidebar controls still defines the setting under the cursor. The lessons, kept in the repository, are the longer explanation.
 
 ## Layout
 
 ```
 main.py                               Streamlit entry point
 app/curriculum.py    lesson summaries, story blocks and investigations
-app/lesson_ui.py     lesson reader, interactions and optional progress
+app/lesson_ui.py     lesson reader, interactions and optional progress (kept, not shown for now)
 app/observations.py  read-only model observations and training run measurements
 app/diagrams.py      the figures drawn in the lessons
 app/demos.py         the small calculations behind those figures
@@ -218,7 +187,6 @@ Tests build every model with `weights=None` and block the weight download, so th
 - Pretrained mode trains the new final layer. The ImageNet backbone, including its BatchNorm statistics, stays fixed. That is the contrast the page is built to show.
 - The optimizer is Adam for a fixed number of epochs.
 - The example drawings differ in color and in outline, so a short run has an easy signal. They are a teaching set.
-- The hardware counts cover convolutions and linear layers. They are not a full-chip benchmark, and the forward-output total is not peak memory.
 
 ## Citation
 

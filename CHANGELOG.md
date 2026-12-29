@@ -4,21 +4,20 @@
 
 ### Changed
 
+- The Lessons section (its heading, progress bar, lesson picker, lesson material, and interactive lesson widgets) is no longer shown in the app for now. In its place, between the welcome and **Training**, a quiet caption reads **Video lesson coming soon**, where a pre-recorded video lesson will go later. The lesson documents in `app/content/lessons/` and the lesson reader in `app/lesson_ui.py` stay in the repository.
+- The welcome subtitle under **Welcome to Image Classifier Lab** was removed.
+- The **Testing** hardware and **Precision** help in the sidebar no longer refer to the measurements in Lesson 8.
 - The browser tab is titled **Image Classifier Lab**.
 - Built-in Training and Testing collections offer Small, Medium, and Large class sizes (30, 150, or 300 images), each with different thumbnails. Testing runs on the chosen sidebar hardware and records total testing time and warmed-up time per image.
-- All eight lessons now start with a question about seeing or learning and end with a classifier investigation. Lesson 1 explores actual training pictures without training. Lesson 2 introduces the first run. Patterns now come before learning, with existing topic links preserved. One optional **Mark explored** per lesson replaces exercise checklists and answer reveals.
-- Lessons use the selected model to explore a connection's influence, responses at different layers, a change of color on an otherwise identical drawing, and mistakes by class. These observations leave the model and histories untouched.
-- Lesson 6 follows learning from childhood into adulthood. It automatically plots validation accuracy against cumulative recorded time for the two newest successful training runs, regardless of settings or selected model.
+- The lesson reader was reworked but isn't shown in the app yet.
 - The learning modes are now called **Pretrained** (was Transfer) and **From Scratch** (was Novel) in the sidebar, the lessons, the run tables, and the README.
 - `[project.urls]` in `pyproject.toml` now includes `Repository` and `Issues` links alongside `Homepage` and `Changelog`.
 - The Python package is renamed to `image_classifier_lab`, matching the repository name, and the distribution name is now `image-classifier-lab`. Imports, the content folder (`image_classifier_lab/content/`, still CC BY 4.0), and the Core ML export file name (`image-classifier-lab.mlpackage`) follow the new name, and the page footer shows the app title.
 - The lesson text and the sidebar explanations moved out of `image_classifier_lab/curriculum.py` and `image_classifier_lab/explanations.py` into TOML files under `image_classifier_lab/content/`, which ship inside the package. Everything in `image_classifier_lab/content/` is licensed under CC BY 4.0 (`LICENSE-CONTENT`); everything else stays MIT.
 - The README Development section states that changes go through a pull request into `main` once CI is green, and that releases and DOIs are cut by the maintainer.
-- The reader shows one lesson at a time in an always-open panel. The numbered picker above the panel replaces the bottom navigation buttons and marks explored lessons with ✓. The selected lesson is kept in the page address (`?lesson=`).
 - Training and Testing each have Images, History, and Results sections. Testing shares Training's source picker, with fresh built-in shapes and CIFAR-10 test photos or multiple upload sets. **Test images** evaluates one collection with the training model selected in History and reports per-image predictions and accuracy for labeled images. Each successful run is selected at the top of its table; selecting an older run restores its saved results. Each card keeps eight runs per session.
 - Saved training results display without warnings when their images or settings differ from the current setup.
-- The hardware controls for Lesson 8 inference are now labeled **Testing**.
-- **Run locally** at the bottom of the Settings sidebar offers release-pinned downloads for Apple silicon, Windows x64, and Linux x64 in the hosted lab. Each keeps `app.zip` beside its launch and uninstall scripts. The first launch sets up private Python; uninstall removes the local lab, Python, environments, and app-owned caches. Core ML comparisons and measurements now happen directly in Lesson 8, not Training Results.
+- **Run locally** at the bottom of the Settings sidebar offers release-pinned downloads for Apple silicon, Windows x64, and Linux x64 in the hosted lab. Each keeps `app.zip` beside its launch and uninstall scripts. The first launch sets up private Python; uninstall removes the local lab, Python, environments, and app-owned caches. **Compare Core ML precision** and **Measure on-device inference** aren't available while the lessons are hidden.
 
 ## 1.1.1 - 2026-11-19
 
