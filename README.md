@@ -4,7 +4,7 @@
 
 Train an image classifier, try it on new pictures, and compare runs on your own hardware, starting with **Training** and then **Testing**.
 
-Eight lessons use vision neuroscience to explain how a classifier works, starting with everyday experiences like catching a ball or recognizing a friend. The Lessons section is not shown in the app for now. In its place, between the welcome and **Training**, a quiet note reads **Video lesson coming soon**; a pre-recorded video lesson will replace it later. The lesson documents stay in [`app/content/lessons/`](app/content/lessons/), and the lesson reader stays in [`app/lesson_ui.py`](app/lesson_ui.py). You use the same Streamlit lab throughout. The lessons don't change your settings, start runs for you, or limit which controls you can use. No programming experience is needed.
+Lessons that use vision neuroscience to explain how a classifier works are hidden for now; a short video lesson will take their place. No programming experience is needed.
 
 ## The curriculum
 
@@ -22,7 +22,7 @@ Each successful run goes to the top of its History table and is selected automat
 
 ## What a run looks like
 
-These screenshots show an earlier version of the lab, with eight drawings per class. The old **Transfer** and **Novel** labels now read **Pretrained** and **From Scratch**. Lesson 6 shows how many numbers the model can adjust for three classes: 1,539 in Pretrained mode and all 11,178,051 in From Scratch mode.
+These screenshots show an earlier version of the lab, with eight drawings per class. The old **Transfer** and **Novel** labels now read **Pretrained** and **From Scratch**. For three classes, the model adjusts 1,539 numbers in **Pretrained** mode and all 11,178,051 in **From Scratch** mode.
 
 ![Built-in circles, squares, and triangles, the parameter cards, and four augmented draws of a training square beside the validation square.](docs/augmentation.png)
 
@@ -30,7 +30,7 @@ On this five-epoch Pretrained run, mean loss fell on both sets. Training loss en
 
 ![Mean loss and accuracy for five epochs of transfer training on the built-in shapes.](docs/curves.png)
 
-The same run averaged 1.07 seconds per training epoch and 16.8 images per second. The current lab shows these measurements in Lesson 8. They describe one run on one CPU, not a benchmark.
+The same run averaged 1.07 seconds per training epoch and 16.8 images per second. They describe one run on one CPU, not a benchmark. The current lab shows **Total training time** in Training History and Training Results.
 
 ![After training: the timing line, the parameter sentence, and the loss and accuracy charts.](docs/run.png)
 
@@ -42,7 +42,7 @@ A new image takes the validation path: resize and normalize, with no flip and no
 
 ![A held-out circle classified as circle at 94.5% softmax share.](docs/prediction.png)
 
-After training, choose **Precision** in the **Hardware** sidebar and click **Compare Core ML precision** in Lesson 8 to see the selected model's package size and verification results. Core ML verification and timing require macOS; PyTorch timing does not.
+Before testing, choose **Precision** in the **Hardware** sidebar to set float32 or float16 for Core ML. PyTorch inference always uses float32.
 
 The earlier run used Pretrained mode, CPU, Adam at learning rate 0.001, batch size 4, 5 epochs, 20% holdout, seed 0, shuffle and augmentation on.
 
@@ -50,13 +50,11 @@ The earlier run used Pretrained mode, CPU, Adam at learning rate 0.001, batch si
 
 The **Hardware** sidebar has **Training**, **Testing**, and **Precision** controls. Training always uses float32 on CPU, CUDA, or Metal (MPS). **Test images** runs the selected Training History model on the chosen **Testing** hardware, even if it trained on a different device. Unavailable choices are disabled.
 
-The **Testing** hardware controls apply to both collections and Lesson 8. CPU or GPU alone runs on float32 PyTorch, as in training. Combinations run on Core ML at the selected precision: CPU + GPU uses CPU_AND_GPU, CPU + Neural Engine uses CPU_AND_NE, and all three use ALL. Neural Engine requires CPU, Apple silicon, and Core ML. Core ML chooses where each layer runs, so a combination may not be faster. Without Core ML, Testing is a CPU/GPU choice like Training. The default is CPU.
+The **Testing** hardware controls apply to all Testing image collections, both built-in and uploaded. CPU or GPU alone runs on float32 PyTorch, as in training. Combinations run on Core ML at the selected precision: CPU + GPU uses CPU_AND_GPU, CPU + Neural Engine uses CPU_AND_NE, and all three use ALL. Neural Engine requires CPU, Apple silicon, and Core ML. Core ML chooses where each layer runs, so a combination may not be faster. Without Core ML, Testing is a CPU/GPU choice like Training. The default is CPU.
 
-To compare the wait, run the same collection and model with different Testing hardware. Every backend handles one image at a time. **Total testing time** includes setup, warm-up, and preparing saved previews; **Time per image** measures image preparation and prediction after warm-up. In Lesson 8, **Measure on-device inference** times repeated predictions on one validation image. Switch precision there to compare size, median latency, top-1 agreement, and the largest probability difference against float32 PyTorch.
+To compare the wait, run the same collection and model with different Testing hardware. Every backend handles one image at a time. Testing reports total testing time and time per image. **Total testing time** includes setup, warm-up, and preparing saved previews; **Time per image** measures image preparation and prediction after warm-up.
 
-Lesson 8 compares the space needed for the model's weights with the sizes of the results returned by its layers, using the current class count and batch size. More pictures in a batch mean more results but no extra weights. The results aren't all kept at once, so adding their sizes is not a measurement of peak memory.
-
-Images per second come from the run: training images scored, divided by the time spent in the training pass, including loading the images and the optimizer step. Validation time is reported separately. When the run used CUDA, the page also reports the allocator's peak. CPU and Metal GPU (MPS) runs do not invent a peak.
+**Compare Core ML precision** and **Measure on-device inference** are unavailable while the lessons are hidden.
 
 This earlier Hardware panel on an Intel Mac Pro (Xeon W-3245, AMD Radeon Pro W5700X, macOS 26.5.2) predates the current device controls:
 
@@ -189,7 +187,6 @@ Tests build every model with `weights=None` and block the weight download, so th
 - Pretrained mode trains the new final layer. The ImageNet backbone, including its BatchNorm statistics, stays fixed. That is the contrast the page is built to show.
 - The optimizer is Adam for a fixed number of epochs.
 - The example drawings differ in color and in outline, so a short run has an easy signal. They are a teaching set.
-- The hardware counts cover convolutions and linear layers. They are not a full-chip benchmark, and the forward-output total is not peak memory.
 
 ## Citation
 
