@@ -12,6 +12,7 @@ from torch import nn
 
 from app.coreml import WARMUP_RUNS, Export, Timing, Verification
 from app.examples import make_shape_dataset
+from app.explanations import CONCEPTS
 from app.hardware import detect_hardware
 from app.lesson_ui import DONE_KEY, LESSON_KEY, LESSON_PARAM
 from app.measure import make_run_record
@@ -174,17 +175,17 @@ def test_without_coreml_testing_is_a_device_choice(monkeypatch: pytest.MonkeyPat
     assert not hardware.proto.help
     training = next(item for item in app.sidebar.radio if item.label == "Training")
     assert training.options == ["CPU"]
-    assert "next training run" in training.help
+    assert training.help == CONCEPTS["hardware_training"].summary
     assert app.sidebar.radio(key="training-gpu-unavailable").disabled
     inference = app.sidebar.radio(key="inference-device")
     assert inference.label == "Testing" and inference.options == ["CPU"]
-    assert inference.help == "Choose which hardware runs Test images."
+    assert inference.help == CONCEPTS["hardware_testing"].summary
     unavailable_gpu = app.sidebar.radio(key="inference-gpu-unavailable")
     assert unavailable_gpu.disabled and unavailable_gpu.value is None
     assert not [item for item in app.sidebar.checkbox if (item.key or "").startswith("inference-")]
     precision = app.sidebar.radio(key="coreml_precision")
     assert precision.options == ["float32", "float16"] and precision.value == "float32"
-    assert "Core ML precision" in precision.help
+    assert precision.help == CONCEPTS["hardware_precision"].summary
     assert not precision.proto.horizontal
 
 
@@ -203,7 +204,7 @@ def test_coreml_checkboxes_start_on_cpu_and_need_cpu_for_neural_engine(
     app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True)
     assert not app.exception
     testing = next(item for item in app.sidebar.markdown if item.value == "**Testing**")
-    assert testing.proto.help == "Choose which hardware runs Test images."
+    assert testing.proto.help == CONCEPTS["hardware_testing"].summary
     assert [
         (item.label, item.value)
         for item in app.sidebar.checkbox

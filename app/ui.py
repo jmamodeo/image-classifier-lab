@@ -689,7 +689,7 @@ def _sidebar() -> Settings:
                 "Training",
                 options=tuple(devices),
                 format_func=devices.__getitem__,
-                help="Choose the CPU or GPU for the next training run.",
+                help=concepts["hardware_training"].summary,
             )
             if not gpu.available:
                 with st.container(key="hardware-training-gpu"):
@@ -704,7 +704,7 @@ def _sidebar() -> Settings:
         coreml_reason = next(
             option.reason for option in hardware.inference if option.key == "CPU_ONLY"
         )
-        testing_help = "Choose which hardware runs Test images."
+        testing_help = concepts["hardware_testing"].summary
         with st.container(key="hardware-forward"):
             if coreml_reason is None:
                 st.markdown("**Testing**", help=testing_help)
@@ -753,8 +753,7 @@ def _sidebar() -> Settings:
                 "Precision",
                 options=("float32", "float16"),
                 key="coreml_precision",
-                help="Choose Core ML precision for Testing. float16 uses half "
-                "the weight storage of float32. PyTorch inference stays at float32.",
+                help=concepts["hardware_precision"].summary,
             )
 
     mode = st.sidebar.selectbox(
