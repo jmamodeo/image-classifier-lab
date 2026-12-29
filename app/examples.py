@@ -1,14 +1,20 @@
 """Built-in datasets so the app can be tried without any photos.
 
-The shapes are synthetic: circles, squares, and triangles on a light
-background. Color and shape both differ, on purpose: a short run should move
-the curves, and a person can see at a glance which class is which. These are
-drawings, not a benchmark. The built-in images are a small labeled subset of
-the public CIFAR-10 dataset, downloaded once and cached.
+The fruits are synthetic cartoon drawings: apples, oranges, and bananas on a
+light background, in the same simple drawn style as the older shape drawings.
+Each picture varies in size, position, tilt, and shade. Apples and oranges
+are both round, so they differ in color and in the apple's small dent, stem,
+and leaf; oranges are plain round fruit. This gives the classifier something
+interesting to get wrong. These are drawings, not a benchmark. The built-in
+scenes are a small labeled subset of the public CIFAR-10 dataset (airplanes,
+automobiles, and birds), downloaded once and cached.
+
+The shape drawings stay here because the hidden lesson figures still use them.
 """
 
 from __future__ import annotations
 
+import math
 import os
 import random
 import shutil
@@ -28,6 +34,8 @@ EXAMPLE_IMAGES_PER_CLASS = 8
 _EXAMPLE_SEED = 0
 PUBLIC_IMAGES_PER_CLASS = 24
 PUBLIC_LABELS = ("airplane", "automobile", "bird")
+FRUIT_LABELS = ("apple", "orange", "banana")
+_TEST_FRUIT_SEED = 1
 BUILTIN_CLASS_SIZES = {"Small": 10, "Medium": 50, "Large": 100}
 _TEST_SHAPE_SEED = 1
 # Representative views from the official test split, followed by reserves.
@@ -299,3 +307,212 @@ def _draw_triangle(
     ]
     draw.polygon(points, fill=color)
     return image
+
+
+# Fruit drawings are drawn larger and shrunk, so the outlines and curves look smooth.
+_FRUIT_SUPERSAMPLE = 3
+_FRUIT_INK = (60, 42, 36)
+
+
+def make_fruit_dataset(
+    images_per_class: int = EXAMPLE_IMAGES_PER_CLASS,
+    image_size: int = IMAGE_SIZE,
+    seed: int = _EXAMPLE_SEED,
+) -> list[LabeledImages]:
+    """Build the apple, orange, and banana classes. The same seed redraws the same pictures."""
+    if isinstance(images_per_class, bool) or not isinstance(images_per_class, int):
+        raise ValueError("images_per_class must be an integer.")
+    if images_per_class < 2:
+        raise ValueError("images_per_class must be at least 2.")
+    if image_size < 32:
+        raise ValueError("image_size must be at least 32.")
+    rng = random.Random(seed)
+    drawers = (
+        ("apple", _draw_apple),
+        ("orange", _draw_orange),
+        ("banana", _draw_banana),
+    )
+    groups: list[LabeledImages] = []
+    for label, drawer in drawers:
+        images = tuple(drawer(rng, image_size) for _ in range(images_per_class))
+        groups.append(LabeledImages(label, images))
+    return groups
+
+
+def make_fruit_test_candidates(images_per_class: int) -> list[LabeledImages]:
+    reserves = max(4, images_per_class // 3)
+    return make_fruit_dataset(images_per_class=images_per_class + reserves, seed=_TEST_FRUIT_SEED)
+
+
+def _fruit_canvas(rng: random.Random, size: int) -> tuple[Image.Image, ImageDraw.ImageDraw]:
+    shade = rng.randint(236, 248)
+    image = Image.new("RGB", (size * _FRUIT_SUPERSAMPLE,) * 2, (shade, shade, shade))
+    return image, ImageDraw.Draw(image)
+
+
+def _finish_fruit(image: Image.Image, size: int) -> Image.Image:
+    return image.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def _vary(rng: random.Random, color: tuple[int, int, int], spread: int) -> tuple[int, int, int]:
+    return tuple(max(0, min(255, channel + rng.randint(-spread, spread))) for channel in color)
+
+
+def _rotate(
+    points: Sequence[tuple[float, float]], degrees: float, cx: float, cy: float
+) -> list[tuple[float, float]]:
+    angle = math.radians(degrees)
+    cos, sin = math.cos(angle), math.sin(angle)
+    return [
+        (cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos)
+        for x, y in points
+    ]
+
+
+def _fruit_center(rng: random.Random, size: int) -> tuple[float, float]:
+    side = size * _FRUIT_SUPERSAMPLE
+    jitter = int(side * 0.06)
+    return side / 2 + rng.randint(-jitter, jitter), side / 2 + rng.randint(-jitter, jitter)
+
+
+def _fruit_radius(rng: random.Random, size: int) -> float:
+    side = size * _FRUIT_SUPERSAMPLE
+    return rng.uniform(side * 0.25, side * 0.33)
+
+
+def _draw_round_fruit(
+    rng: random.Random, size: int, *, apple: bool
+) -> tuple[Image.Image, float, float, float, float]:
+    """Draw an apple with its stem and leaf, or a plain round orange.
+
+    Returns the image and the body's center, radius, and tilt, for details added later.
+    """
+    image, draw = _fruit_canvas(rng, size)
+    cx, cy = _fruit_center(rng, size)
+    radius = _fruit_radius(rng, size)
+    cy += radius * 0.12
+    tilt = rng.uniform(-12, 12)
+    squash = 0.96 if apple else rng.uniform(0.9, 0.95)
+    body: list[tuple[float, float]] = []
+    steps = 90
+    for index in range(steps):
+        t = 2 * math.pi * index / steps
+        dent = 0.0
+        if apple and math.sin(t) < 0:
+            dent = 0.16 * math.exp(-((math.sin(t) + 1) ** 2) / 0.05)
+        elif apple:
+            dent = 0.06 * math.exp(-((math.sin(t) - 1) ** 2) / 0.08)
+        wobble = 1 + rng.uniform(-0.012, 0.012)
+        reach = radius * (1 - dent) * wobble
+        wide = 1.04 if apple else 1.0
+        body.append((cx + reach * wide * math.cos(t), cy + reach * squash * math.sin(t)))
+    body = _rotate(body, tilt, cx, cy)
+    width = max(2, int(radius * 0.07))
+    fill = _vary(rng, (206, 44, 48), 10) if apple else _vary(rng, (240, 140, 30), 10)
+    draw.polygon(body, fill=fill, outline=_FRUIT_INK, width=width)
+
+    if apple:
+        top = _rotate([(cx, cy - radius * 0.86)], tilt, cx, cy)[0]
+        stem_length = radius * rng.uniform(0.32, 0.45)
+        stem_end = _rotate([(cx + radius * 0.06, cy - radius * 0.86 - stem_length)], tilt, cx, cy)[
+            0
+        ]
+        draw.line([top, stem_end], fill=(110, 72, 40), width=int(width * 1.3))
+
+        leaf_base = ((top[0] + stem_end[0]) / 2, (top[1] + stem_end[1]) / 2)
+        leaf_length = radius * rng.uniform(0.45, 0.6)
+        leaf = []
+        for index in range(30):
+            t = 2 * math.pi * index / 30
+            leaf.append(
+                (
+                    leaf_base[0] + leaf_length * 0.5 * (1 + math.cos(t)),
+                    leaf_base[1] + leaf_length * 0.2 * math.sin(t),
+                )
+            )
+        leaf = _rotate(leaf, tilt + rng.uniform(-25, -10), *leaf_base)
+        draw.polygon(
+            leaf, fill=_vary(rng, (76, 150, 62), 10), outline=_FRUIT_INK, width=max(2, width // 2)
+        )
+    return image, cx, cy, radius, tilt
+
+
+def _draw_apple(rng: random.Random, size: int) -> Image.Image:
+    image, cx, cy, radius, tilt = _draw_round_fruit(rng, size, apple=True)
+    draw = ImageDraw.Draw(image)
+    hx, hy = _rotate([(cx - radius * 0.42, cy - radius * 0.25)], tilt, cx, cy)[0]
+    highlight = _rotate(
+        [
+            (hx - radius * 0.08, hy - radius * 0.2),
+            (hx + radius * 0.08, hy - radius * 0.2),
+            (hx + radius * 0.08, hy + radius * 0.2),
+            (hx - radius * 0.08, hy + radius * 0.2),
+        ],
+        tilt,
+        hx,
+        hy,
+    )
+    draw.polygon(highlight, fill=(240, 150, 140))
+    return _finish_fruit(image, size)
+
+
+def _draw_orange(rng: random.Random, size: int) -> Image.Image:
+    image, cx, cy, radius, _tilt = _draw_round_fruit(rng, size, apple=False)
+    draw = ImageDraw.Draw(image)
+    for _ in range(rng.randint(5, 9)):
+        t = rng.uniform(0, 2 * math.pi)
+        reach = rng.uniform(0, 0.7) * radius
+        px, py = cx + reach * math.cos(t), cy + reach * math.sin(t)
+        dot = radius * 0.035
+        draw.ellipse((px - dot, py - dot, px + dot, py + dot), fill=(214, 112, 20))
+    return _finish_fruit(image, size)
+
+
+def _draw_banana(rng: random.Random, size: int) -> Image.Image:
+    image, draw = _fruit_canvas(rng, size)
+    cx, cy = _fruit_center(rng, size)
+    radius = _fruit_radius(rng, size) * 1.3
+    flip = rng.choice((False, True))
+    tilt = rng.uniform(-40, 40)
+    start = math.radians(rng.uniform(200, 212))
+    end = math.radians(rng.uniform(328, 340))
+    bend = rng.uniform(0.62, 0.75)
+    half = radius * rng.uniform(0.24, 0.28)
+    steps = 60
+    upper: list[tuple[float, float]] = []
+    lower: list[tuple[float, float]] = []
+    for index in range(steps + 1):
+        u = index / steps
+        t = start + (end - start) * u
+        x, y = radius * math.cos(t), radius * bend * math.sin(t)
+        dx, dy = -radius * math.sin(t), radius * bend * math.cos(t)
+        length = math.hypot(dx, dy)
+        nx, ny = -dy / length, dx / length
+        thickness = half * (0.22 + 0.78 * math.sin(math.pi * u) ** 0.45)
+        upper.append((x + nx * thickness, y + ny * thickness))
+        lower.append((x - nx * thickness * 0.9, y - ny * thickness * 0.9))
+    outline = upper + lower[::-1]
+    ends = [((upper[k][0] + lower[k][0]) / 2, (upper[k][1] + lower[k][1]) / 2) for k in (0, steps)]
+    xs = [x for x, _ in outline]
+    ys = [y for _, y in outline]
+    shift_x = -(min(xs) + max(xs)) / 2
+    shift_y = -(min(ys) + max(ys)) / 2
+    outline = [(x + shift_x, y + shift_y) for x, y in outline]
+    ends = [(x + shift_x, y + shift_y) for x, y in ends]
+    if flip:
+        outline = [(-x, y) for x, y in outline]
+        ends = [(-x, y) for x, y in ends]
+    outline = _rotate([(cx + x, cy + y) for x, y in outline], tilt, cx, cy)
+    ends = _rotate([(cx + x, cy + y) for x, y in ends], tilt, cx, cy)
+    width = max(2, int(radius * 0.8 * 0.07))
+    draw.polygon(outline, fill=_vary(rng, (246, 208, 50), 10), outline=_FRUIT_INK, width=width)
+    stem = radius * 0.055
+    (sx, sy), (tx, ty) = ends
+    draw.ellipse(
+        (sx - stem * 1.4, sy - stem * 1.4, sx + stem * 1.4, sy + stem * 1.4),
+        fill=(118, 80, 38),
+        outline=_FRUIT_INK,
+        width=2,
+    )
+    draw.ellipse((tx - stem, ty - stem, tx + stem, ty + stem), fill=(84, 58, 30))
+    return _finish_fruit(image, size)

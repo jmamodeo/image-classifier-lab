@@ -96,7 +96,7 @@ def test_lesson_links_in_the_address_no_longer_open_a_lesson() -> None:
     assert not app.exception
     assert [item.value for item in app.main.subheader] == ["Training", "Testing"]
     assert not app.button_group
-    app.radio(key="source").set_value("shapes").run()
+    app.radio(key="source").set_value("fruits").run()
     assert not app.exception
-    assert app.radio(key="source").value == "shapes"
+    assert app.radio(key="source").value == "fruits"
     assert not any((item.key or "").startswith("done-") for item in app.checkbox)
