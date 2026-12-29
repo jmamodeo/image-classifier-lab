@@ -8,38 +8,7 @@ Eight lessons use vision neuroscience to explain how a classifier works, startin
 
 ## The curriculum
 
-This section describes the eight lessons as the lesson reader presents them. The reader is kept in the repository but is not shown in the app for now.
-
-If light stops at the back of your eye, how does the picture get any farther? In Lesson 1, move a bright spot. The total number of pulses in the drawing stays the same, but a different group of cells sends the most pulses. Then try turning an X into a plus sign without changing any of the nine numbers that make up the picture.
-
-![Lesson 1 illustration: a spot at the top of a card falls near the bottom of the retina. The three rows show 2, 2 and 7 pulses in the same interval.](docs/light.png)
-
-Pick any numbered lesson, or share its address (for example, `?lesson=convolutions` for Lesson 3). The title and summary are always visible. Open **Lesson material**, which is collapsed by default, to go from a familiar experience to an investigation in the classifier. **Mark explored** adds a check mark beside the lesson in the picker and updates the count out of eight for this session. You can uncheck it at any time. There are no quizzes or prerequisites.
-
-| Lesson | Starting point | In the lab |
-| --- | --- | --- |
-| 1. From light to numbers | How can electrical signals carry a picture? | Choose **Built-in shapes** and inspect the red, green and blue values across the edge of a drawing. No training yet. |
-| 2. The artificial neuron | Do all incoming signals have the same influence? | Train a **Small** shapes model using **Pretrained**. Turn down one connection on paper and see what happens to a real score. |
-| 3. From edges to objects | How much of a curve do you need to see to recognize it? | Follow a picture through an early filter and a later layer of the model you trained. |
-| 4. Learning from experience | Your throw fell short. How much harder should you throw next time? | Change only the learning rate between runs and compare the training and validation curves. |
-| 5. Learning versus memorizing | How do you recognize a dog you've never met? | Test on fresh shapes. Then try a red circle and an identical blue copy. Does the answer change? |
-| 6. A lifetime of learning | How much did you already know the first time you saw a new kind of bird? | Choose **Built-in images** and **Large**. Train twice, first **Pretrained**, then **From Scratch**. Compare accuracy as time goes by. |
-| 7. When perception goes wrong | How can you be so sure it's your friend and still be wrong? | Give a shapes model and a photo model the same bird. Compare each choice, its confidence and the mistakes across the collection. |
-| 8. The physical cost of intelligence | What work is left each time you recognize a familiar face? | Change training batch size, then time one model on two sizes of test collection. Try other devices or precision settings where available. |
-
-The eye and the pulse counts are illustrations, not recordings. When a lesson shows a model's scores, filters or mistakes, it uses the run selected in **Training History**. Trying a different weight or color in a lesson doesn't edit the model, replace a picture or add a run to **Testing History**.
-
-### Comparing the two newest runs
-
-By the time a friend points out the stripe above a bird's eye, you've spent years learning what beaks, wings and feathers look like. Lesson 6 asks what a similar head start buys a classifier. In **Pretrained**, earlier layers have learned from photographs and stay fixed while a new last layer learns your labels. In **From Scratch**, all layers start with random weights and can change. Both the starting point and how much can change are different.
-
-As soon as there are two successful training runs, Lesson 6 automatically plots the **newest two**, even if you made them before opening the lesson or used the same mode twice. Each new run replaces the older one on the graph. Selecting another model or testing pictures doesn't change the pair.
-
-Each point shows how many of the pictures set aside for validation the model got right after one more pass. The clock adds up training and validation time for that run, just like **Total training time** in Training History. It excludes setup, downloads and the extra step that refreshes stored averages in From Scratch. The table below the graph gives the same results in numbers.
-
-Here's an example with two **From Scratch** CPU runs on Small shapes. Run 4 used batches of 2 and Run 5 used batches of 8. Both got all six validation drawings right by the second pass. After just one pass, they looked quite different.
-
-![Run 5 got 100% after about 1.5 seconds and again at 2.8 seconds. Run 4 got 50% at 1.9 seconds and 100% at 3.8 seconds.](docs/run-comparison.png)
+The lessons are hidden in the app for now. Their files remain in the repository in [`app/content/lessons/`](app/content/lessons/).
 
 ## Using the classifier
 
