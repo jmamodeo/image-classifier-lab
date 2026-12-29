@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jmamodeo/image-classifier-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/jmamodeo/image-classifier-lab/actions/workflows/ci.yml)
 
-Train an image classifier, try it on new pictures, and compare runs on your own hardware. Use the sidebar **Outline** to go straight to **Training** or **Testing**, or start with **Lessons**.
+Train an image classifier, try it on new pictures, and compare runs on your own hardware. Start with **Lessons**, or scroll down to **Training** or **Testing**.
 
 Eight lessons use vision neuroscience to explain how a classifier works, starting with everyday experiences like catching a ball or recognizing a friend. You use the same Streamlit lab throughout. The lessons don't change your settings, start runs for you, or limit which controls you can use. No programming experience is needed.
 

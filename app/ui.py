@@ -236,12 +236,6 @@ h1#welcome-to-image-classifier-lab {{
     font-style: italic;
     font-weight: 700;
 }}
-#stSidebar nav[aria-label="Outline"] {{
-    border-bottom: 1px solid rgba(23, 32, 42, 0.12);
-}}
-#stSidebar nav[aria-label="Outline"] li + li {{
-    margin-top: 0.35rem;
-}}
 /* Extra room above each major section so it reads as a new part of the page. */
 .stElementContainer:has(:is(#{LESSONS_ANCHOR}, #{TRAINING_ANCHOR}, #{TESTING_ANCHOR})) {{
     margin-top: 1.5rem;
@@ -714,14 +708,6 @@ def _slot_count(source: str) -> int:
 
 def _sidebar() -> Settings:
     concepts = CONCEPTS
-    st.sidebar.header("Outline")
-    sections = (
-        ("Lessons", LESSONS_ANCHOR),
-        ("Training", TRAINING_ANCHOR),
-        ("Testing", TESTING_ANCHOR),
-    )
-    links = "".join(f'<li><a href="#{anchor}">{label}</a></li>' for label, anchor in sections)
-    st.sidebar.html(f'<nav aria-label="Outline"><ul>{links}</ul></nav>')
     st.sidebar.header("Settings")
     hardware = detect_hardware()
     with st.sidebar.container(border=True, key="hardware-panel"):

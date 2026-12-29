@@ -221,18 +221,19 @@ def test_first_lesson_reads_pixels_from_the_visible_training_drawings_without_a_
     assert ui.TESTING_RUNS_KEY not in app.session_state
 
 
-def test_sidebar_outline_links_to_the_main_sections_in_order() -> None:
+def test_sidebar_starts_with_settings_and_main_sections_remain_in_order() -> None:
     app = new_app().run()
-    sidebar = list(app.sidebar)
-    outline, settings = app.sidebar.header
-    assert (outline.value, settings.value) == ("Outline", "Settings")
-    nav = sidebar[sidebar.index(outline) + 1]
-    assert sidebar.index(nav) < sidebar.index(settings)
-    links = ElementTree.fromstring(nav.proto.body).findall("./ul/li/a")
+    assert [header.value for header in app.sidebar.header] == ["Settings"]
+    assert app.sidebar.children[0] == app.sidebar.header[0]
+    assert not any(
+        'aria-label="Outline"' in getattr(getattr(item, "proto", None), "body", "")
+        for item in app.sidebar
+    )
     headings = list(app.main.subheader)
-    assert [heading.value for heading in headings] == ["Lessons", "Training", "Testing"]
-    assert [(link.text, link.attrib["href"]) for link in links] == [
-        (heading.value, f"#{heading.proto.anchor}") for heading in headings
+    assert [(heading.value, heading.proto.anchor) for heading in headings] == [
+        ("Lessons", "lessons"),
+        ("Training", "training"),
+        ("Testing", "testing"),
     ]
 
 

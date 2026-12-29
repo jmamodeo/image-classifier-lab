@@ -17,7 +17,7 @@
 - The reader shows one lesson at a time in an always-open panel. The numbered picker above the panel replaces the bottom navigation buttons and marks explored lessons with ✓. The selected lesson is kept in the page address (`?lesson=`).
 - Training and Testing each have Images, History, and Results sections. Testing shares Training's source picker, with fresh built-in shapes and CIFAR-10 test photos or multiple upload sets. **Test images** evaluates one collection with the training model selected in History and reports per-image predictions and accuracy for labeled images. Each successful run is selected at the top of its table; selecting an older run restores its saved results. Each card keeps eight runs per session.
 - Saved training results display without warnings when their images or settings differ from the current setup.
-- The sidebar **Outline** links to Lessons, Training, and Testing. The hardware controls for Lesson 8 inference are now labeled **Testing**.
+- The hardware controls for Lesson 8 inference are now labeled **Testing**.
 - **Run locally** at the bottom of the Settings sidebar offers release-pinned downloads for Apple silicon, Windows x64, and Linux x64 in the hosted lab. Each keeps `app.zip` beside its launch and uninstall scripts. The first launch sets up private Python; uninstall removes the local lab, Python, environments, and app-owned caches. Core ML comparisons and measurements now happen directly in Lesson 8, not Training Results.
 
 ## 1.1.1 - 2026-11-19
