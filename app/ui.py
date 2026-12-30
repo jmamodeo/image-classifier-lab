@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from functools import partial
 from io import BytesIO
 from time import perf_counter
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
 import streamlit as st
@@ -700,12 +700,7 @@ def _model_source(artifact: Artifact) -> str:
 
 
 def _render_network_diagram(
-    class_names: Sequence[str],
-    *,
-    source: str,
-    scratch: bool,
-    key: str,
-    context: Literal["training", "testing"] = "training",
+    class_names: Sequence[str], *, source: str, scratch: bool, key: str
 ) -> None:
     st.markdown(
         network_diagram_svg(
@@ -713,7 +708,6 @@ def _render_network_diagram(
             scratch=scratch,
             input_label=INPUT_LABELS.get(source, "Your image"),
             key=key,
-            context=context,
         ),
         unsafe_allow_html=True,
     )
@@ -1294,7 +1288,6 @@ def _render_testing(
                     source=model_source,
                     scratch=trained.mode is LearningMode.NOVEL,
                     key="testing-network",
-                    context="testing",
                 )
             else:
                 current = str(st.session_state.get("source", "upload"))
@@ -1303,7 +1296,6 @@ def _render_testing(
                     source=current,
                     scratch=settings.mode is LearningMode.NOVEL,
                     key="testing-network",
-                    context="testing",
                 )
             with st.container(horizontal=True, horizontal_alignment="right"):
                 clicked = st.button(

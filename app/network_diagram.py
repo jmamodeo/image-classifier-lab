@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import html
 from collections.abc import Sequence
-from typing import Literal
 
 WIDTH = 1240
 HEIGHT = 464
@@ -143,15 +142,12 @@ def network_diagram_svg(
     scratch: bool = False,
     input_label: str = "Your image",
     key: str = "network",
-    context: Literal["training", "testing"] = "training",
 ) -> str:
     """Inline SVG of ResNet-18 with one output node per class, scaled to its container.
 
     With scratch, the whole network is highlighted as learning (From Scratch);
     otherwise only the final connections from Summary to Answer are highlighted (Pretrained).
-    In the testing context, the labels describe what the model learned in training.
     """
-    testing = context == "testing"
     names = [str(name) for name in class_names]
     count = len(names)
     marker = "ic-net-arrow-" + html.escape(key, quote=True)
@@ -257,11 +253,7 @@ def network_diagram_svg(
     by = 16
     if scratch:
         left, right = _STEM_X - _RADIUS, _OUT_X + _RADIUS
-        note = (
-            "From Scratch: the whole network learned in training"
-            if testing
-            else "From Scratch: the whole network learns"
-        )
+        note = "From Scratch: the whole network learns"
         color = _LEARN
     else:
         left, right = _STEM_X - _RADIUS, _POOL_X + _RADIUS
@@ -279,19 +271,13 @@ def network_diagram_svg(
     )
     if not scratch:
         start, end = _POOL_X + 40, _OUT_X + 80
-        tag, tag_half = "learns now", 47.0
-        if testing:
-            # The past-tense tag is longer, so widen its bracket up to the diagram's margin.
-            start, end = _POOL_X + 33, WIDTH - 25
-            tag = "learned in training"
-            tag_half = len(tag) * 3.0 + 8
         middle = (start + end) / 2
         parts.append(
-            f'<path d="M {start:.1f} {by + 8} V {by} H {middle - tag_half:.1f} '
-            f'M {middle + tag_half:.1f} {by} H {end:.1f} V {by + 8}" fill="none" '
+            f'<path d="M {start:.1f} {by + 8} V {by} H {middle - 47:.1f} '
+            f'M {middle + 47:.1f} {by} H {end:.1f} V {by + 8}" fill="none" '
             f'stroke="{_LEARN}" stroke-width="1.2"/>'
         )
-        parts.append(_text(middle, by + 4.5, tag, 14, 600, _LEARN))
+        parts.append(_text(middle, by + 4.5, "learns now", 14, 600, _LEARN))
 
     # Legend across the width.
     ly = 448
@@ -318,10 +304,7 @@ def network_diagram_svg(
         f'<line x1="560" y1="{ly - 4}" x2="592" y2="{ly - 4}" '
         f'stroke="{_LEARN}" stroke-width="3.6"/>'
     )
-    legend = (
-        "highlighted = learned in training" if testing else "highlighted = learns during training"
-    )
-    parts.append(_text(604, ly, legend, 14, 400, _MUTED, "start"))
+    parts.append(_text(604, ly, "highlighted = learns during training", 14, 400, _MUTED, "start"))
     if not scratch:
         parts.append(
             f'<line x1="1000" y1="{ly - 4}" x2="1032" y2="{ly - 4}" '
