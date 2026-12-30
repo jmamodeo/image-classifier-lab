@@ -4,8 +4,8 @@ import pytest
 
 from app.hardware import (
     NEURAL_ENGINE_REASON,
+    coreml_configuration,
     detect_hardware,
-    inference_configuration,
 )
 
 
@@ -125,16 +125,15 @@ def test_default_macos_probes_use_reported_architecture_and_version(
 @pytest.mark.parametrize(
     ("cpu", "neural_engine", "gpu", "expected"),
     [
-        (True, False, None, "cpu"),
-        (False, False, "mps", "mps"),
-        (False, False, "cuda", "cuda"),
+        (True, False, None, "CPU_ONLY"),
         (True, False, "mps", "CPU_AND_GPU"),
         (True, True, None, "CPU_AND_NE"),
         (True, True, "mps", "ALL"),
-        (False, True, "mps", "mps"),
+        (False, True, "mps", None),
+        (False, False, "mps", None),
         (False, True, None, None),
         (False, False, None, None),
     ],
 )
-def test_inference_configuration(cpu, neural_engine, gpu, expected) -> None:
-    assert inference_configuration(cpu=cpu, neural_engine=neural_engine, gpu=gpu) == expected
+def test_coreml_configuration(cpu, neural_engine, gpu, expected) -> None:
+    assert coreml_configuration(cpu=cpu, neural_engine=neural_engine, gpu=gpu) == expected

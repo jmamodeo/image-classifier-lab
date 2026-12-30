@@ -4,11 +4,11 @@ summary = """A cook working alone does every step in turn, while a team can chop
 
 [hardware_testing]
 title = "Testing hardware"
-summary = """Once you've learned a recipe, cooking it is different work from learning it. Testing uses a trained model to name images without changing what it learned, and this setting picks the hardware. The **CPU** and **GPU** are the processors used for training. On a Mac with Apple's Core ML software, you can tick more than one, including the **Neural Engine**, a chip built for tasks like this. Core ML then chooses where each part runs, so ticking more boxes may not be faster. On other computers, Testing is a choice between CPU and GPU."""
+summary = """Once you've learned a recipe, cooking it is different work from learning it. Testing uses a trained model to name images without changing what it learned, and this setting picks the hardware. The **CPU** and **GPU** are the processors used for training. On a Mac, Testing starts with Apple's Core ML software and every available device ticked. On Apple silicon, this can include the **Neural Engine**, a chip built for tasks like this. Core ML chooses where each part runs. You can also choose PyTorch; other computers offer PyTorch on CPU or GPU."""
 
 [hardware_precision]
 title = "Precision"
-summary = """Writing 3.14159 is more exact than writing 3.14, but it takes more room. **Precision** is how many digits are used to store each of the model's learned numbers, called weights. **float32** keeps more digits; **float16** keeps fewer and uses about half the storage, which can change predictions slightly. This setting matters only when Testing runs on Core ML, which happens on a Mac when you tick more than one Testing device. Training, and Testing on the CPU or GPU alone, always use float32."""
+summary = """Writing 3.14159 is more exact than writing 3.14, but it takes more room. **Precision** is how many digits are used to store each of the model's learned numbers, called weights. **float32** keeps more digits; **float16** keeps fewer and uses about half the storage, which can change predictions slightly. This setting matters only when **Core ML** is selected for Testing on a Mac. Training, and Testing with **PyTorch** on the CPU or GPU, always use float32."""
 
 [transfer_learning]
 title = "Transfer learning and training from scratch"

@@ -49,7 +49,7 @@ from app.examples import (
     select_test_groups,
 )
 from app.explanations import CONCEPTS
-from app.hardware import INFERENCE_LABELS, detect_hardware, inference_configuration
+from app.hardware import INFERENCE_LABELS, coreml_configuration, detect_hardware
 from app.hardware_download import render_hardware_download
 from app.lesson_ui import HEADING_JUMP_KEY_PREFIX, scroll_to_heading
 from app.measure import RunRecord, make_run_record
@@ -772,36 +772,53 @@ def _sidebar() -> Settings:
         )
         testing_help = concepts["hardware_testing"].summary
         with st.container(key="hardware-forward"):
+            use_coreml = False
             if coreml_reason is None:
                 st.markdown("**Testing**", help=testing_help)
+                use_coreml = (
+                    st.radio(
+                        "Testing backend",
+                        options=("Core ML", "PyTorch"),
+                        horizontal=True,
+                        key="inference-backend",
+                        label_visibility="collapsed",
+                    )
+                    == "Core ML"
+                )
+            if use_coreml:
                 cpu_selected = st.checkbox("CPU", value=True, key="inference-cpu")
                 neural_available = hardware.apple_silicon and neural_engine.available
-                with st.container(key="hardware-inference-neural"):
-                    neural_selected = st.checkbox(
-                        "Neural Engine",
-                        value=False,
-                        disabled=not (neural_available and cpu_selected),
-                        key=f"inference-{neural_engine.key}",
-                    )
+                neural_selected = False
+                if hardware.apple_silicon:
+                    with st.container(key="hardware-inference-neural"):
+                        neural_selected = st.checkbox(
+                            "Neural Engine",
+                            value=neural_available,
+                            disabled=not (neural_available and cpu_selected),
+                            key=f"inference-{neural_engine.key}",
+                        )
                 with st.container(key="hardware-inference-gpu"):
                     gpu_selected = st.checkbox(
                         "GPU",
-                        value=False,
+                        value=gpu.available,
                         disabled=not gpu.available,
                         key=f"inference-{gpu.key}",
                     )
-                inference_backend = inference_configuration(
+                inference_backend = coreml_configuration(
                     cpu=cpu_selected,
                     neural_engine=neural_selected and neural_available,
                     gpu=gpu.key if gpu_selected and gpu.available else None,
                 )
+                if not cpu_selected:
+                    st.caption("Select CPU to test with Core ML.")
             else:
                 inference_backend = st.radio(
                     "Testing",
                     options=tuple(devices),
                     format_func=devices.__getitem__,
                     key="inference-device",
-                    help=testing_help,
+                    help=testing_help if coreml_reason is not None else None,
+                    label_visibility="visible" if coreml_reason is not None else "collapsed",
                 )
                 if not gpu.available:
                     with st.container(key="hardware-inference-gpu-unavailable"):
