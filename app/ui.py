@@ -23,7 +23,6 @@ from PIL import Image, ImageOps
 from app.coreml import (
     COMPUTE_UNITS,
     WARMUP_RUNS,
-    Precision,
     coreml_predictor,
     export_model,
 )
@@ -49,7 +48,7 @@ from app.examples import (
     select_test_groups,
 )
 from app.explanations import CONCEPTS
-from app.hardware import INFERENCE_LABELS, detect_hardware, inference_configuration
+from app.hardware import INFERENCE_LABELS, coreml_configuration, detect_hardware
 from app.hardware_download import render_hardware_download
 from app.lesson_ui import HEADING_JUMP_KEY_PREFIX, scroll_to_heading
 from app.measure import RunRecord, make_run_record
@@ -122,7 +121,6 @@ class Settings:
     augment: bool
     seed: int
     inference_backend: str | None
-    precision: Precision
 
     @property
     def val_fraction(self) -> float:
@@ -197,7 +195,7 @@ class TestingRun:
     elapsed_seconds: float
     prediction_seconds: float
     backend: str
-    precision: Precision
+    precision: str
     class_size: str | None
     training_model: str | None = None
     model_training: ModelTraining | None = None
@@ -253,23 +251,32 @@ h1#welcome-to-image-classifier-lab {{
     opacity: 0.6;
 }}
 .st-key-hardware-backward,
-.st-key-hardware-forward,
-.st-key-hardware-precision {{
+.st-key-hardware-forward {{
     gap: 0.4rem;
 }}
 .st-key-hardware-backward [data-testid="stWidgetLabel"] p,
-.st-key-inference-device [data-testid="stWidgetLabel"] p,
-.st-key-hardware-precision [data-testid="stWidgetLabel"] p {{
+.st-key-inference-device [data-testid="stWidgetLabel"] p {{
     font-size: 1rem;
     font-weight: 600;
     line-height: 1.6;
 }}
 .st-key-hardware-backward [role="radiogroup"],
-.st-key-inference-device [role="radiogroup"] {{
+.st-key-hardware-forward [role="radiogroup"] {{
     min-height: 0;
 }}
-.st-key-hardware-forward,
-.st-key-hardware-precision {{
+.st-key-hardware-testing-heading [data-testid="stMarkdown"] p > span:last-child,
+.st-key-hardware-testing-heading [data-testid="stMarkdown"] p > span:last-child > label {{
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    margin: 0;
+    padding: 0;
+    width: 1rem;
+}}
+.st-key-hardware-testing-heading [data-testid="stMarkdown"] p > span:last-child {{
+    margin-left: 2.7px;
+}}
+.st-key-hardware-forward {{
     padding-top: 0.75rem;
     border-top: 1px solid rgba(23, 32, 42, 0.12);
 }}
@@ -750,39 +757,60 @@ def _sidebar() -> Settings:
         devices = {"cpu": "CPU"}
         if gpu.available and gpu.key in {"cuda", "mps"}:
             devices[gpu.key] = "GPU"
-        with st.container(key="hardware-backward"):
-            device = st.radio(
-                "Training",
+
+        def pytorch_choice(label: str, section: str) -> str:
+            """The same CPU/GPU choice for Training and for Testing without Core ML."""
+            training = section == "training"
+            choice = st.radio(
+                label,
                 options=tuple(devices),
                 format_func=devices.__getitem__,
-                help=concepts["hardware_training"].summary,
+                help=concepts["hardware_training" if training else "hardware_testing"].summary,
+                key=None if training else "inference-device",
             )
             if not gpu.available:
-                with st.container(key="hardware-training-gpu"):
+                container = (
+                    "hardware-training-gpu" if training else "hardware-inference-gpu-unavailable"
+                )
+                with st.container(key=container):
                     st.radio(
                         "GPU unavailable",
                         options=("GPU",),
                         index=None,
                         disabled=True,
                         label_visibility="collapsed",
-                        key="training-gpu-unavailable",
+                        key=f"{section}-gpu-unavailable",
                     )
+            return str(choice)
+
+        with st.container(key="hardware-backward"):
+            device = pytorch_choice("Training", "training")
         coreml_reason = next(
             option.reason for option in hardware.inference if option.key == "CPU_ONLY"
         )
-        testing_help = concepts["hardware_testing"].summary
         with st.container(key="hardware-forward"):
-            if coreml_reason is None:
-                st.markdown("**Testing**", help=testing_help)
-                cpu_selected = st.checkbox("CPU", value=True, key="inference-cpu")
-                neural_available = hardware.apple_silicon and neural_engine.available
-                with st.container(key="hardware-inference-neural"):
-                    neural_selected = st.checkbox(
-                        "Neural Engine",
-                        value=False,
-                        disabled=not (neural_available and cpu_selected),
-                        key=f"inference-{neural_engine.key}",
-                    )
+            if hardware.apple_silicon and coreml_reason is None:
+                with st.container(key="hardware-testing-heading"):
+                    st.markdown("**Testing**", help=concepts["hardware_testing"].summary)
+
+                def reset_neural_engine() -> None:
+                    st.session_state["inference-CPU_AND_NE"] = False
+
+                cpu_selected = st.checkbox(
+                    "CPU",
+                    value=True,
+                    key="inference-cpu",
+                    on_change=reset_neural_engine,
+                )
+                neural_selected = False
+                if cpu_selected:
+                    with st.container(key="hardware-inference-neural"):
+                        neural_selected = st.checkbox(
+                            "Neural Engine",
+                            value=False,
+                            disabled=not neural_engine.available,
+                            key="inference-CPU_AND_NE",
+                        )
                 with st.container(key="hardware-inference-gpu"):
                     gpu_selected = st.checkbox(
                         "GPU",
@@ -790,37 +818,13 @@ def _sidebar() -> Settings:
                         disabled=not gpu.available,
                         key=f"inference-{gpu.key}",
                     )
-                inference_backend = inference_configuration(
+                inference_backend = coreml_configuration(
                     cpu=cpu_selected,
-                    neural_engine=neural_selected and neural_available,
+                    neural_engine=cpu_selected and neural_selected and neural_engine.available,
                     gpu=gpu.key if gpu_selected and gpu.available else None,
                 )
             else:
-                inference_backend = st.radio(
-                    "Testing",
-                    options=tuple(devices),
-                    format_func=devices.__getitem__,
-                    key="inference-device",
-                    help=testing_help,
-                )
-                if not gpu.available:
-                    with st.container(key="hardware-inference-gpu-unavailable"):
-                        st.radio(
-                            "GPU unavailable",
-                            options=("GPU",),
-                            index=None,
-                            disabled=True,
-                            label_visibility="collapsed",
-                            key="inference-gpu-unavailable",
-                        )
-
-        with st.container(key="hardware-precision"):
-            precision: Precision = st.radio(
-                "Precision",
-                options=("float32", "float16"),
-                key="coreml_precision",
-                help=concepts["hardware_precision"].summary,
-            )
+                inference_backend = pytorch_choice("Testing", "inference")
 
     mode = st.sidebar.selectbox(
         "Learning mode",
@@ -906,7 +910,6 @@ def _sidebar() -> Settings:
         augment=augment,
         seed=seed,
         inference_backend=inference_backend,
-        precision=precision,
     )
 
 
@@ -1265,7 +1268,6 @@ def _render_testing(
 ) -> None:
     st.subheader("Testing", anchor=TESTING_ANCHOR)
     backend = settings.inference_backend
-    precision = settings.precision if backend in COMPUTE_UNITS else "float32"
     runs: tuple[TestingRun, ...] = st.session_state.get(TESTING_RUNS_KEY, ())
     with st.container(key="testing-card"):
         with _section("testing-toolbar"):
@@ -1313,7 +1315,7 @@ def _render_testing(
                 )
             if clicked and trained is not None and backend is not None and complete and images:
                 run_id = runs[0].run_id + 1 if runs else 1
-                run = _test_images(run_id, trained, source, images, backend, precision, size)
+                run = _test_images(run_id, trained, source, images, backend, size)
                 if run is not None:
                     runs = (run, *runs)[:_RUN_LIMIT]
                     st.session_state[TESTING_RUNS_KEY] = runs
@@ -1491,18 +1493,16 @@ def _render_testing_uploads(*, enabled: bool) -> tuple[list[TestingImage], bool]
 
 @contextmanager
 def _testing_predictor(
-    artifact: Artifact, backend: str, precision: Precision
+    artifact: Artifact, backend: str
 ) -> Iterator[Callable[[Image.Image], Sequence[float]]]:
     if backend in COMPUTE_UNITS:
-        key = (artifact.run_id, precision)
+        key = (artifact.run_id, "float32")
         exported = st.session_state.get("coreml_exports", {}).get(key)
         if exported is None:
             cache = st.session_state.setdefault("testing_coreml_exports", {})
             exported = cache.get(key)
             if exported is None:
-                exported = export_model(
-                    artifact.model, artifact.class_names, (), precision, verify=False
-                )
+                exported = export_model(artifact.model, artifact.class_names, (), verify=False)
                 cache.clear()
                 cache[key] = exported
         with coreml_predictor(exported, artifact.class_names, backend) as predict:
@@ -1532,7 +1532,6 @@ def _test_images(
     source: str,
     inputs: Sequence[TestingImage],
     backend: str,
-    precision: Precision,
     class_size: str | None,
 ) -> TestingRun | None:
     started = perf_counter()
@@ -1540,7 +1539,7 @@ def _test_images(
     predictions: list[TestingPrediction] = []
     prediction_seconds = 0.0
     try:
-        with _testing_predictor(artifact, backend, precision) as predict:
+        with _testing_predictor(artifact, backend) as predict:
             sample = inputs[0].open()
             for _ in range(WARMUP_RUNS):
                 predict(sample)
@@ -1585,7 +1584,7 @@ def _test_images(
         elapsed_seconds,
         prediction_seconds,
         backend,
-        precision,
+        "float32",
         class_size,
         model_training=_model_training(artifact),
     )

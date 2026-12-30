@@ -6,10 +6,6 @@ summary = """A cook working alone does every step in turn, while a team can chop
 title = "Testing hardware"
 summary = """Once you've learned a recipe, cooking it is different work from learning it. Testing uses a trained model to name images without changing what it learned, and this setting picks the hardware. The **CPU** and **GPU** are the processors used for training. On a Mac with Apple's Core ML software, you can tick more than one, including the **Neural Engine**, a chip built for tasks like this. Core ML then chooses where each part runs, so ticking more boxes may not be faster. On other computers, Testing is a choice between CPU and GPU."""
 
-[hardware_precision]
-title = "Precision"
-summary = """Writing 3.14159 is more exact than writing 3.14, but it takes more room. **Precision** is how many digits are used to store each of the model's learned numbers, called weights. **float32** keeps more digits; **float16** keeps fewer and uses about half the storage, which can change predictions slightly. This setting matters only when Testing runs on Core ML, which happens on a Mac when you tick more than one Testing device. Training, and Testing on the CPU or GPU alone, always use float32."""
-
 [transfer_learning]
 title = "Transfer learning and training from scratch"
 summary = """If you've watched birds for years, you already know beaks, wings and feathers, so learning a new bird may take only a small clue. **Pretrained** works like that: it starts from a ResNet-18 that already learned from ImageNet, a huge collection of everyday photos, and trains only a new final layer for your classes. **From Scratch** is like starting with no experience: the same network begins with random connections, and every layer learns from your images. Pretrained often does well with few images; From Scratch shows learning everything from the start."""

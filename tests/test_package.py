@@ -53,7 +53,7 @@ def test_concepts_cover_the_teaching_goals() -> None:
         assert concept.title
         assert concept.summary
         # The hardware controls have only a tooltip, so they carry no body.
-        if key not in {"hardware_training", "hardware_testing", "hardware_precision"}:
+        if key not in {"hardware_training", "hardware_testing"}:
             assert len(concept.body) > 80
     assert f"{MAX_ROTATION_DEGREES:g}" in CONCEPTS["augmentation"].body
     assert str(MIN_BATCH_SIZE) in CONCEPTS["batch_size"].body

@@ -216,7 +216,6 @@ def lesson_snapshot(**changes: Any) -> LabSnapshot:
         device="cpu",
         trained=None,
         inference_backend="cpu",
-        precision="float32",
     )
     return replace(lab, **changes)
 

@@ -77,10 +77,14 @@ def _coremltools():
 
 def _coreml_runtime_reason() -> str | None:
     try:
-        _coremltools()
+        ct = _coremltools()
         from coremltools.models.model import _MLModelProxy
     except (ImportError, RuntimeError) as exc:
         return f"Core ML predictions are unavailable: {exc}"
+    if not callable(getattr(ct, "convert", None)) or not callable(
+        getattr(torch.jit, "trace", None)
+    ):
+        return "Core ML conversion is unavailable with the installed libraries."
     if _MLModelProxy is None:
         return "Core ML predictions are unavailable: the Core ML runtime could not be loaded."
     return None
@@ -136,7 +140,7 @@ def convert_model(
     model: nn.Module,
     class_names: Sequence[str],
     path: Path,
-    precision: Precision,
+    precision: Precision = "float32",
 ) -> None:
     """Save a classifier package without changing the model being trained."""
     if precision not in ("float32", "float16"):
@@ -202,7 +206,7 @@ def export_model(
     model: nn.Module,
     class_names: Sequence[str],
     images: Sequence[Image.Image],
-    precision: Precision,
+    precision: Precision = "float32",
     *,
     verify: bool = True,
 ) -> Export:

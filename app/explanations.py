@@ -64,7 +64,6 @@ CONCEPTS: dict[str, Concept] = _build()
 CONCEPT_ORDER: tuple[str, ...] = (
     "hardware_training",
     "hardware_testing",
-    "hardware_precision",
     "transfer_learning",
     "learning_rate",
     "batch_size",
