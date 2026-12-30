@@ -54,7 +54,7 @@ from app.hardware_download import render_hardware_download
 from app.lesson_ui import HEADING_JUMP_KEY_PREFIX, scroll_to_heading
 from app.measure import RunRecord, make_run_record
 from app.model import LearningMode
-from app.network_diagram import INPUT_LABELS, network_diagram_svg
+from app.network_diagram import INPUT_LABELS, HighlightMode, network_diagram_svg
 from app.plots import plot_confusion, plot_history, plot_probabilities
 from app.training import (
     DEFAULT_AUGMENT,
@@ -700,7 +700,12 @@ def _model_source(artifact: Artifact) -> str:
 
 
 def _render_network_diagram(
-    class_names: Sequence[str], *, source: str, scratch: bool, key: str
+    class_names: Sequence[str],
+    *,
+    source: str,
+    key: str,
+    scratch: bool = False,
+    highlight: HighlightMode = "training",
 ) -> None:
     st.markdown(
         network_diagram_svg(
@@ -708,6 +713,7 @@ def _render_network_diagram(
             scratch=scratch,
             input_label=INPUT_LABELS.get(source, "Your image"),
             key=key,
+            highlight=highlight,
         ),
         unsafe_allow_html=True,
     )
@@ -1286,16 +1292,16 @@ def _render_testing(
                 _render_network_diagram(
                     trained.class_names,
                     source=model_source,
-                    scratch=trained.mode is LearningMode.NOVEL,
                     key="testing-network",
+                    highlight="neutral",
                 )
             else:
                 current = str(st.session_state.get("source", "upload"))
                 _render_network_diagram(
                     _diagram_class_names(current),
                     source=current,
-                    scratch=settings.mode is LearningMode.NOVEL,
                     key="testing-network",
+                    highlight="neutral",
                 )
             with st.container(horizontal=True, horizontal_alignment="right"):
                 clicked = st.button(

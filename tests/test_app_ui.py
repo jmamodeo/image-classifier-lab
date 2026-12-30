@@ -1108,6 +1108,24 @@ def _walk(node: Any) -> Iterator[Any]:
         yield from _walk(child)
 
 
+def assert_neutral_diagram(svg: str) -> None:
+    """The Testing diagram shows no learning-mode highlighting."""
+    for absent in (
+        "Pretrained",
+        "From Scratch",
+        "already trained",
+        "learns now",
+        "highlighted =",
+        "#C46B2C",
+        "#FBE3D2",
+        "#B85A1E",
+    ):
+        assert absent not in svg
+    assert "shortcut: each block also passes its input straight ahead" in diagram_texts(svg)
+    assert 'fill="#DCE5EF"' in svg
+    assert 'class="ic-stage-panels"' in svg
+
+
 def section_order(app: AppTest, key: str) -> list[str]:
     """Diagrams and button labels inside one keyed card section, in page order."""
     section = next(
@@ -1133,6 +1151,7 @@ def test_diagrams_sit_above_the_train_and_test_buttons() -> None:
         order = section_order(app, key)
         assert "diagram" in order and button in order, order
         assert order.index("diagram") < order.index(button)
+    assert_neutral_diagram(diagrams(app)["testing-network"])
 
 
 def test_training_diagram_follows_the_image_option_and_learning_mode() -> None:
@@ -1164,6 +1183,15 @@ def test_training_diagram_follows_the_image_option_and_learning_mode() -> None:
     assert "From Scratch: the whole network learns" in labels
 
 
+def test_testing_diagram_before_training_is_neutral() -> None:
+    app = new_app().run()
+    by_label(app.sidebar.selectbox, "Learning mode").set_value(LearningMode.NOVEL).run()
+    found = diagrams(app)
+    assert_neutral_diagram(found["testing-network"])
+    assert "Your image" in diagram_texts(found["testing-network"])
+    assert "From Scratch: the whole network learns" in diagram_texts(found["training-network"])
+
+
 def test_upload_diagram_lists_each_class_card_live() -> None:
     app = new_app().run()
     app.text_input(key="label_1").set_value("daisy").run()
@@ -1190,16 +1218,18 @@ def test_testing_diagram_follows_the_model_selected_in_history(
     assert not app.exception
 
     # The newest run (scenes, From Scratch) is selected first.
-    labels = diagram_texts(diagrams(app)["testing-network"])
+    testing = diagrams(app)["testing-network"]
+    labels = diagram_texts(testing)
     assert "Complex image" in labels
-    assert "From Scratch: the whole network learns" in labels
+    assert_neutral_diagram(testing)
+    assert "From Scratch: the whole network learns" in diagram_texts(
+        diagrams(app)["training-network"]
+    )
     assert {"airplane", "automobile", "bird"} <= set(labels)
 
-    # The diagram follows the selected model, not the sidebar's current Learning mode.
+    # Changing the sidebar's Learning mode changes only the Training diagram.
     by_label(app.sidebar.selectbox, "Learning mode").set_value(LearningMode.TRANSFER).run()
-    assert "From Scratch: the whole network learns" in diagram_texts(
-        diagrams(app)["testing-network"]
-    )
+    assert diagrams(app)["testing-network"] == testing
     assert "Pretrained: already trained, stays fixed" in diagram_texts(
         diagrams(app)["training-network"]
     )
@@ -1210,5 +1240,6 @@ def test_testing_diagram_follows_the_model_selected_in_history(
     labels = diagram_texts(diagrams(app)["testing-network"])
     assert "Simple image" in labels
     assert {"apple", "orange", "banana"} <= set(labels)
+    assert_neutral_diagram(diagrams(app)["testing-network"])
     # The training diagram still follows the current Training choices.
     assert "Complex image" in diagram_texts(diagrams(app)["training-network"])

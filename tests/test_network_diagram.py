@@ -175,3 +175,65 @@ def test_diagram_scales_to_the_card_width() -> None:
     svg = network_diagram_svg(FRUITS)
     assert 'viewBox="0 0 1240 464"' in svg
     assert 'width="100%"' in svg
+
+
+def test_neutral_diagram_has_no_learning_mode_highlighting() -> None:
+    for count in (3, 8):
+        names = tuple(f"Class {index}" for index in range(1, count + 1))
+        for source, input_label in INPUT_LABELS.items():
+            svg = network_diagram_svg(names, input_label=input_label, highlight="neutral")
+            assert svg == network_diagram_svg(
+                names, scratch=True, input_label=INPUT_LABELS[source], highlight="neutral"
+            )
+            root = parse(svg)
+            labels = texts(root)
+            assert input_label in labels
+            assert f"{count} classes" in labels
+            assert set(names) <= set(labels)
+            for absent in (
+                "Pretrained",
+                "From Scratch",
+                "already trained",
+                "learns now",
+                "highlighted =",
+            ):
+                assert absent not in svg
+            for orange in ("#C46B2C", "#FBE3D2", "#B85A1E"):
+                assert orange not in svg
+
+            nodes = [
+                circle for circle in root.iter(f"{SVG}circle") if circle.get("r") in ("20", "16")
+            ]
+            assert len(nodes) == 3 + 32 + 1 + count
+            assert {(node.get("fill"), node.get("stroke")) for node in nodes} == {
+                ("#DCE5EF", "#718AA3")
+            }
+            assert {
+                (line.get("stroke"), line.get("stroke-width"))
+                for line in root.iter(f"{SVG}line")
+                if line.get("y1") != "422"
+            } == {("#C3CFDB", "1.5")}
+            arcs = [path for path in root.iter(f"{SVG}path") if path.get("marker-end")]
+            assert len(arcs) == 9
+            assert {arc.get("stroke") for arc in arcs} == {"#8CA0B3"}
+            assert not [path for path in root.iter(f"{SVG}path") if " V 16 H " in path.get("d", "")]
+            legend = [
+                element.text for element in root.iter(f"{SVG}text") if element.get("y") == "448.0"
+            ]
+            assert legend == ["shortcut: each block also passes its input straight ahead"]
+            panels = root.find(f"{SVG}g[@class='ic-stage-panels']")
+            assert panels is not None
+            assert len(panels) == 4
+            assert {rect.get("fill") for rect in panels} == {"#EDF1F5"}
+            assert root.get("viewBox") == "0 0 1240 464"
+    for scratch in (False, True):
+        assert network_diagram_svg(FRUITS, scratch=scratch) == network_diagram_svg(
+            FRUITS, scratch=scratch, highlight="training"
+        )
+
+
+def test_neutral_diagram_escapes_class_names() -> None:
+    svg = network_diagram_svg(("<b>cat</b>", "dog & co"), highlight="neutral")
+    assert "<b>cat</b>" not in svg
+    assert "&lt;b&gt;cat&lt;/b&gt;" in svg
+    parse(svg)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html
 from collections.abc import Sequence
+from typing import Literal
 
 WIDTH = 1240
 HEIGHT = 464
@@ -33,7 +34,15 @@ _GRAY_NODE = "#F2F3F4"
 _GRAY_EDGE = "#AEB6BF"
 _GRAY_LINK = "#DFE3E7"
 _GRAY_ARC = "#B5AEAA"
+_NEUTRAL_NODE = "#DCE5EF"
+_NEUTRAL_EDGE = "#718AA3"
+_NEUTRAL_LINK = "#C3CFDB"
+_NEUTRAL_ARC = "#8CA0B3"
+_NEUTRAL_FRAME = "#526F8B"
 _FONT = "font-family:Source Sans Pro, Source Sans, Segoe UI, Helvetica, Arial, sans-serif"
+
+#: "training" highlights what learns during training; "neutral" shows no learning-mode highlighting.
+HighlightMode = Literal["training", "neutral"]
 
 #: Input column labels, keyed by the image option the network is trained on.
 INPUT_LABELS = {"fruits": "Simple image", "scenes": "Complex image", "upload": "Your image"}
@@ -88,12 +97,12 @@ def _mesh(
     ]
 
 
-def _input_icon(x: float, cy: float, size: float = 96) -> str:
+def _input_icon(x: float, cy: float, size: float = 96, frame: str = _BLUE) -> str:
     """A generic framed picture: mountains and a sun."""
     w = h = size
     return (
         f'<rect x="{x - w / 2:.1f}" y="{cy - h / 2:.1f}" width="{w:.0f}" height="{h:.0f}" rx="12" '
-        f'fill="#FFFFFF" stroke="{_BLUE}" stroke-width="2.6"/>'
+        f'fill="#FFFFFF" stroke="{frame}" stroke-width="2.6"/>'
         f'<circle cx="{x + w * 0.22:.1f}" cy="{cy - h * 0.2:.1f}" '
         f'r="{h * 0.11:.1f}" fill="{_GOLD}"/>'
         f'<path d="M {x - w * 0.43:.1f} {cy + h * 0.4:.1f} '
@@ -142,12 +151,17 @@ def network_diagram_svg(
     scratch: bool = False,
     input_label: str = "Your image",
     key: str = "network",
+    highlight: HighlightMode = "training",
 ) -> str:
     """Inline SVG of ResNet-18 with one output node per class, scaled to its container.
 
     With scratch, the whole network is highlighted as learning (From Scratch);
     otherwise only the final connections from Summary to Answer are highlighted (Pretrained).
+    With highlight="neutral", the whole network is drawn in gray-blue, whatever scratch is.
     """
+    neutral = highlight == "neutral"
+    if neutral:
+        scratch = False
     names = [str(name) for name in class_names]
     count = len(names)
     marker = "ic-net-arrow-" + html.escape(key, quote=True)
@@ -157,6 +171,14 @@ def network_diagram_svg(
     node_fill = _PEACH if scratch else _GRAY_NODE
     node_edge = _LEARN if scratch else _GRAY_EDGE
     arc_color = _LEARN if scratch else _GRAY_ARC
+    final_link, final_width = _LEARN, 3.6
+    out_fill, out_edge = _PEACH, _ORANGE
+    if neutral:
+        link_color, link_width = _NEUTRAL_LINK, 1.5
+        node_fill = out_fill = _NEUTRAL_NODE
+        node_edge = out_edge = _NEUTRAL_EDGE
+        arc_color = _NEUTRAL_ARC
+        final_link, final_width = link_color, link_width
 
     columns = [column for pair in _BLOCKS for column in pair]
     stage_ys = _ys(4, _TOP, _BOT)
@@ -191,7 +213,7 @@ def network_diagram_svg(
         links.append(
             f'<line x1="{_POOL_X + ux * _RADIUS:.1f}" y1="{_MID + uy * _RADIUS:.1f}" '
             f'x2="{_OUT_X - ux * out_radius:.1f}" y2="{y - uy * out_radius:.1f}" '
-            f'stroke="{_LEARN}" stroke-width="3.6"/>'
+            f'stroke="{final_link}" stroke-width="{final_width}"/>'
         )
 
     parts: list[str] = [_panels(scratch)]
@@ -201,7 +223,7 @@ def network_diagram_svg(
         f'<path d="M 0 0 L 10 5 L 0 10 z" fill="{arc_color}"/></marker></defs>'
     )
     parts.append("<g>" + "".join(links) + "</g>")
-    parts.append(_input_icon(_IMAGE_X, 201))
+    parts.append(_input_icon(_IMAGE_X, 201, frame=_NEUTRAL_FRAME if neutral else _BLUE))
     parts.append(_text(_IMAGE_X, _LABEL_Y, input_label, 17, 600))
     for y in stem_ys:
         parts.append(_node(_STEM_X, y, node_fill, node_edge))
@@ -218,8 +240,8 @@ def network_diagram_svg(
             f'stroke="{arc_color}" stroke-width="2.4" marker-end="url(#{marker})"/>'
         )
 
-    title_fill = _INK if scratch else "#4F5963"
-    sub_fill = _MUTED if scratch else "#687381"
+    title_fill = _INK if scratch or neutral else "#4F5963"
+    sub_fill = _MUTED if scratch or neutral else "#687381"
 
     def caption(cx: float, title: str, subtitle: str, final: bool = False) -> None:
         parts.append(_text(cx, _LABEL_Y, title, 17, 600, _INK if final else title_fill))
@@ -234,7 +256,7 @@ def network_diagram_svg(
 
     label_x = _OUT_X + out_radius + 10
     for slot, y in zip(slots, out_ys, strict=True):
-        parts.append(_node(_OUT_X, y, _PEACH, _ORANGE, out_radius))
+        parts.append(_node(_OUT_X, y, out_fill, out_edge, out_radius))
         if slot is None:
             hidden = count - (MAX_OUTPUT_NODES - 1)
             parts.append(_text(label_x, y + 5.5, f"+{hidden} more", 16, 400, _MUTED, "start"))
@@ -250,35 +272,37 @@ def network_diagram_svg(
     caption(_OUT_X + 28, "Answer", f"{count} {plural}", final=True)
 
     # Mode annotation above the diagram.
-    by = 16
-    if scratch:
-        left, right = _STEM_X - _RADIUS, _OUT_X + _RADIUS
-        note = "From Scratch: the whole network learns"
-        color = _LEARN
-    else:
-        left, right = _STEM_X - _RADIUS, _POOL_X + _RADIUS
-        note = "Pretrained: already trained, stays fixed"
-        color = "#8A949E"
-    center = (left + right) / 2
-    half = len(note) * 3.55 + 14
-    parts.append(
-        f'<path d="M {left:.1f} {by + 8} V {by} H {center - half:.1f} '
-        f'M {center + half:.1f} {by} H {right:.1f} V {by + 8}" fill="none" '
-        f'stroke="{color}" stroke-width="1.2"/>'
-    )
-    parts.append(
-        _text(center, by + 4.5, note, 14, 600 if scratch else 400, _LEARN if scratch else _MUTED)
-    )
-    if not scratch:
-        start, end = _POOL_X + 40, _OUT_X + 80
-        middle = (start + end) / 2
+    if not neutral:
+        by = 16
+        if scratch:
+            left, right = _STEM_X - _RADIUS, _OUT_X + _RADIUS
+            note = "From Scratch: the whole network learns"
+            color = _LEARN
+        else:
+            left, right = _STEM_X - _RADIUS, _POOL_X + _RADIUS
+            note = "Pretrained: already trained, stays fixed"
+            color = "#8A949E"
+        center = (left + right) / 2
+        half = len(note) * 3.55 + 14
         parts.append(
-            f'<path d="M {start:.1f} {by + 8} V {by} H {middle - 47:.1f} '
-            f'M {middle + 47:.1f} {by} H {end:.1f} V {by + 8}" fill="none" '
-            f'stroke="{_LEARN}" stroke-width="1.2"/>'
+            f'<path d="M {left:.1f} {by + 8} V {by} H {center - half:.1f} '
+            f'M {center + half:.1f} {by} H {right:.1f} V {by + 8}" fill="none" '
+            f'stroke="{color}" stroke-width="1.2"/>'
         )
-        parts.append(_text(middle, by + 4.5, "learns now", 14, 600, _LEARN))
-
+        parts.append(
+            _text(
+                center, by + 4.5, note, 14, 600 if scratch else 400, _LEARN if scratch else _MUTED
+            )
+        )
+        if not scratch:
+            start, end = _POOL_X + 40, _OUT_X + 80
+            middle = (start + end) / 2
+            parts.append(
+                f'<path d="M {start:.1f} {by + 8} V {by} H {middle - 47:.1f} '
+                f'M {middle + 47:.1f} {by} H {end:.1f} V {by + 8}" fill="none" '
+                f'stroke="{_LEARN}" stroke-width="1.2"/>'
+            )
+            parts.append(_text(middle, by + 4.5, "learns now", 14, 600, _LEARN))
     # Legend across the width.
     ly = 448
     parts.append(
@@ -300,22 +324,25 @@ def network_diagram_svg(
             "start",
         )
     )
-    parts.append(
-        f'<line x1="560" y1="{ly - 4}" x2="592" y2="{ly - 4}" '
-        f'stroke="{_LEARN}" stroke-width="3.6"/>'
-    )
-    parts.append(_text(604, ly, "highlighted = learns during training", 14, 400, _MUTED, "start"))
-    if not scratch:
+    if not neutral:
         parts.append(
-            f'<line x1="1000" y1="{ly - 4}" x2="1032" y2="{ly - 4}" '
-            f'stroke="{_GRAY_EDGE}" stroke-width="2"/>'
+            f'<line x1="560" y1="{ly - 4}" x2="592" y2="{ly - 4}" '
+            f'stroke="{_LEARN}" stroke-width="3.6"/>'
         )
-        parts.append(_text(1044, ly, "gray = already trained", 14, 400, _MUTED, "start"))
-
+        parts.append(
+            _text(604, ly, "highlighted = learns during training", 14, 400, _MUTED, "start")
+        )
+        if not scratch:
+            parts.append(
+                f'<line x1="1000" y1="{ly - 4}" x2="1032" y2="{ly - 4}" '
+                f'stroke="{_GRAY_EDGE}" stroke-width="2"/>'
+            )
+            parts.append(_text(1044, ly, "gray = already trained", 14, 400, _MUTED, "start"))
     mode = "From Scratch" if scratch else "Pretrained"
+    network = "for testing" if neutral else f"({mode})"
     classes = ", ".join(name for name in names if name)
     description = (
-        f"Diagram of the ResNet-18 network ({mode}): an image passes through a first look, "
+        f"Diagram of the ResNet-18 network {network}: an image passes through a first look, "
         "four stages of two blocks with shortcut connections, and a summary, and ends in "
         f"{count} output {plural}" + (f": {classes}." if classes else ".")
     )
