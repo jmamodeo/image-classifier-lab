@@ -121,7 +121,7 @@ class Settings:
     shuffle: bool
     augment: bool
     seed: int
-    inference_backend: str
+    inference_backend: str | None
     precision: Precision
 
     @property
@@ -265,8 +265,20 @@ h1#welcome-to-image-classifier-lab {{
     line-height: 1.6;
 }}
 .st-key-hardware-backward [role="radiogroup"],
-.st-key-inference-device [role="radiogroup"] {{
+.st-key-hardware-forward [role="radiogroup"] {{
     min-height: 0;
+}}
+.st-key-hardware-testing-heading [data-testid="stMarkdown"] p > span:last-child,
+.st-key-hardware-testing-heading [data-testid="stMarkdown"] p > span:last-child > label {{
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    margin: 0;
+    padding: 0;
+    width: 1rem;
+}}
+.st-key-hardware-testing-heading [data-testid="stMarkdown"] p > span:last-child {{
+    margin-left: 2.7px;
 }}
 .st-key-hardware-forward,
 .st-key-hardware-precision {{
@@ -783,38 +795,53 @@ def _sidebar() -> Settings:
         )
         with st.container(key="hardware-forward"):
             if hardware.apple_silicon and coreml_reason is None:
-                st.markdown("**Testing**", help=concepts["hardware_testing"].summary)
-                st.checkbox("CPU", value=True, disabled=True)
+                with st.container(key="hardware-testing-heading"):
+                    st.markdown("**Testing**", help=concepts["hardware_testing"].summary)
+
+                def reset_neural_engine() -> None:
+                    st.session_state["inference-CPU_AND_NE"] = False
+
+                cpu_selected = st.checkbox(
+                    "CPU",
+                    value=True,
+                    key="inference-cpu",
+                    on_change=reset_neural_engine,
+                )
+                neural_selected = False
+                if cpu_selected:
+                    with st.container(key="hardware-inference-neural"):
+                        neural_selected = st.checkbox(
+                            "Neural Engine",
+                            value=False,
+                            disabled=not neural_engine.available,
+                            key="inference-CPU_AND_NE",
+                        )
                 with st.container(key="hardware-inference-gpu"):
                     gpu_selected = st.checkbox(
                         "GPU",
-                        value=gpu.available,
+                        value=False,
                         disabled=not gpu.available,
                         key=f"inference-{gpu.key}",
                     )
-                neural_available = neural_engine.available
-                with st.container(key="hardware-inference-neural"):
-                    neural_selected = st.checkbox(
-                        "Neural Engine",
-                        value=neural_available,
-                        disabled=not neural_available,
-                        key=f"inference-{neural_engine.key}",
-                    )
-                st.caption("Core ML always uses the CPU, so it stays selected.")
                 inference_backend = coreml_configuration(
-                    neural_engine=neural_selected and neural_available,
-                    gpu=gpu_selected and gpu.available,
+                    cpu=cpu_selected,
+                    neural_engine=cpu_selected and neural_selected and neural_engine.available,
+                    gpu=gpu.key if gpu_selected and gpu.available else None,
                 )
+                if inference_backend is None:
+                    st.caption("Select CPU or GPU to test images.")
             else:
                 inference_backend = pytorch_choice("Testing", "inference")
 
-        with st.container(key="hardware-precision"):
-            precision: Precision = st.radio(
-                "Precision",
-                options=("float32", "float16"),
-                key="coreml_precision",
-                help=concepts["hardware_precision"].summary,
-            )
+        precision: Precision = "float32"
+        if inference_backend in COMPUTE_UNITS:
+            with st.container(key="hardware-precision"):
+                precision = st.radio(
+                    "Precision",
+                    options=("float32", "float16"),
+                    key="coreml_precision",
+                    help=concepts["hardware_precision"].summary,
+                )
 
     mode = st.sidebar.selectbox(
         "Learning mode",
@@ -1277,6 +1304,8 @@ def _render_testing(
         with _section("testing-action"):
             if trained is None:
                 st.info("Train a model to test on images.")
+            if backend is None:
+                st.info("Select CPU or GPU in Settings to test images.")
             # Follows the model selected in Training History; before any run it shows
             # the network the current Training images would produce.
             if trained is not None:
@@ -1301,9 +1330,9 @@ def _render_testing(
                     key="test_image",
                     type="primary",
                     icon=":material/play_arrow:",
-                    disabled=not images or not complete or trained is None,
+                    disabled=not images or not complete or trained is None or backend is None,
                 )
-            if clicked and trained is not None and complete and images:
+            if clicked and trained is not None and backend is not None and complete and images:
                 run_id = runs[0].run_id + 1 if runs else 1
                 run = _test_images(run_id, trained, source, images, backend, precision, size)
                 if run is not None:

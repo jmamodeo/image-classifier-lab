@@ -110,7 +110,7 @@ def test_compare_precision_from_finished_run_without_coreml_runtime() -> None:
     app.run()
     assert not app.exception
     assert any("Measured float32 package" in item.value for item in app.markdown)
-    assert not app.radio(key="coreml_precision").disabled
+    assert not any(item.label == "Precision" for item in app.sidebar.radio)
 
 
 def _lesson_hardware_app(
@@ -183,10 +183,7 @@ def test_without_coreml_testing_is_a_device_choice(monkeypatch: pytest.MonkeyPat
     unavailable_gpu = app.sidebar.radio(key="inference-gpu-unavailable")
     assert unavailable_gpu.disabled and unavailable_gpu.value is None
     assert not [item for item in app.sidebar.checkbox if (item.key or "").startswith("inference-")]
-    precision = app.sidebar.radio(key="coreml_precision")
-    assert precision.options == ["float32", "float16"] and precision.value == "float32"
-    assert precision.help == CONCEPTS["hardware_precision"].summary
-    assert not precision.proto.horizontal
+    assert not any(item.label == "Precision" for item in app.sidebar.radio)
 
 
 def test_coreml_unavailable_on_mac_uses_device_choice(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -198,7 +195,7 @@ def test_coreml_unavailable_on_mac_uses_device_choice(monkeypatch: pytest.Monkey
     assert not any(item.key == "inference-gpu-unavailable" for item in app.sidebar.radio)
 
 
-def test_coreml_checkboxes_start_on_available_devices_with_cpu_locked(
+def test_coreml_checkboxes_start_on_cpu_only(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True)
@@ -207,14 +204,14 @@ def test_coreml_checkboxes_start_on_available_devices_with_cpu_locked(
     assert testing.proto.help == CONCEPTS["hardware_testing"].summary
     boxes = [item for item in app.sidebar.checkbox if item.label in {"CPU", "GPU", "Neural Engine"}]
     assert [(item.label, item.value, item.disabled) for item in boxes] == [
-        ("CPU", True, True),
-        ("GPU", True, False),
-        ("Neural Engine", True, False),
+        ("CPU", True, False),
+        ("Neural Engine", False, False),
+        ("GPU", False, False),
     ]
-    assert any(
-        item.value == "Core ML always uses the CPU, so it stays selected."
-        for item in app.sidebar.caption
-    )
+    precision = app.sidebar.radio(key="coreml_precision")
+    assert precision.options == ["float32", "float16"] and precision.value == "float32"
+    assert precision.help == CONCEPTS["hardware_precision"].summary
+    assert not precision.proto.horizontal
 
 
 def test_collections_use_the_sidebar_backend_and_keep_prior_run_settings(
@@ -261,6 +258,8 @@ def test_collections_use_the_sidebar_backend_and_keep_prior_run_settings(
     )
     monkeypatch.setattr("app.ui.detect_hardware", lambda: apple)
     app.run()
+    app.sidebar.checkbox(key="inference-CPU_AND_NE").check()
+    app.sidebar.checkbox(key="inference-mps").check().run()
     app.sidebar.radio(key="coreml_precision").set_value("float16").run()
     app.button(key="test_image").click().run()
     assert not app.exception and not app.error
@@ -326,6 +325,8 @@ def test_checked_hardware_runs_as_one_configuration_in_a_running_table(
     monkeypatch.setattr("app.lesson_ui.export_model", convert)
     monkeypatch.setattr("app.lesson_ui.benchmark_export", measure)
     assert not app.exception
+    app.sidebar.checkbox(key="inference-CPU_AND_NE").check()
+    app.sidebar.checkbox(key="inference-mps").check().run()
     _measure_button(app).click().run()
     assert calls == [("convert", "float32"), ("measure", "float32", ("ALL",))]
 

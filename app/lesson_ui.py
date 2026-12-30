@@ -101,7 +101,7 @@ class LabSnapshot:
     device_label: str
     device: str
     trained: TrainedRun | None
-    inference_backend: str
+    inference_backend: str | None
     precision: Precision
     training_records: tuple[RunRecord, ...] = ()
     shapes: tuple[LabeledImages, ...] = ()
@@ -685,10 +685,14 @@ def _on_device(snapshot: LabSnapshot) -> None:
     backend = snapshot.inference_backend
     coreml = backend in COMPUTE_UNITS
     compare = st.button("Compare Core ML precision")
-    label = INFERENCE_LABELS[backend]
-    runtime = f"Core ML {backend}" if coreml else "PyTorch"
-    st.write(f"Selected: {label} · {runtime}")
-    measure = st.button("Measure on-device inference")
+    measure = False
+    if backend is None:
+        st.info("Select CPU or GPU in Settings to test images.")
+    else:
+        label = INFERENCE_LABELS[backend]
+        runtime = f"Core ML {backend}" if coreml else "PyTorch"
+        st.write(f"Selected: {label} · {runtime}")
+        measure = st.button("Measure on-device inference")
 
     exports = st.session_state.setdefault("coreml_exports", {})
     export_key = (trained.run_id, precision)
@@ -702,7 +706,7 @@ def _on_device(snapshot: LabSnapshot) -> None:
         _render_verification(exported)
 
     timings = st.session_state.setdefault("inference_timings", {})
-    if measure and (not coreml or exported is not None):
+    if backend is not None and measure and (not coreml or exported is not None):
         label = INFERENCE_LABELS[backend]
         runtime = f"Core ML {backend}" if coreml else "PyTorch"
         try:

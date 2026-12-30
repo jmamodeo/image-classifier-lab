@@ -45,34 +45,57 @@ def _start(
 
 
 @pytest.mark.parametrize(
-    ("mps", "version", "neural", "expected"),
+    ("mps", "version", "neural"),
     [
-        (True, "14.0", True, "ALL"),
-        (False, "14.0", True, "CPU_AND_NE"),
-        (True, "12.6", False, "CPU_AND_GPU"),
-        (False, "12.6", False, "CPU_ONLY"),
+        (True, "14.0", True),
+        (False, "14.0", True),
+        (True, "12.6", False),
+        (False, "12.6", False),
     ],
 )
-def test_apple_silicon_defaults_to_coreml_with_available_devices(
-    monkeypatch: pytest.MonkeyPatch, mps: bool, version: str, neural: bool, expected: str
+def test_apple_silicon_checkbox_combinations(
+    monkeypatch: pytest.MonkeyPatch, mps: bool, version: str, neural: bool
 ) -> None:
     app = _start(monkeypatch, "darwin", "arm64", mps=mps, version=version)
-    assert app.session_state["selected_backend"] == expected
+    assert app.session_state["selected_backend"] == "CPU_ONLY"
     boxes = [item for item in app.sidebar.checkbox if item.label in {"CPU", "GPU", "Neural Engine"}]
     assert [(item.label, item.value, item.disabled) for item in boxes] == [
-        ("CPU", True, True),
-        ("GPU", mps, not mps),
-        ("Neural Engine", neural, not neural),
+        ("CPU", True, False),
+        ("Neural Engine", False, not neural),
+        ("GPU", False, not mps),
     ]
-    assert "inference-device" not in [item.key for item in app.sidebar.radio]
+    assert app.sidebar.radio(key="coreml_precision").value == "float32"
 
     if neural:
-        app.sidebar.checkbox(key="inference-CPU_AND_NE").uncheck().run()
-        assert app.session_state["selected_backend"] == ("CPU_AND_GPU" if mps else "CPU_ONLY")
+        app.sidebar.checkbox(key="inference-CPU_AND_NE").check().run()
+        assert app.session_state["selected_backend"] == "CPU_AND_NE"
+        app.run()
+        assert app.sidebar.checkbox(key="inference-CPU_AND_NE").value
     if mps:
-        app.sidebar.checkbox(key="inference-mps").uncheck().run()
+        app.sidebar.checkbox(key="inference-mps").check().run()
+        assert app.session_state["selected_backend"] == ("ALL" if neural else "CPU_AND_GPU")
+
+    # Unchecking CPU hides and clears Neural Engine.
+    app.sidebar.checkbox(key="inference-cpu").uncheck().run()
+    assert not any(item.label == "Neural Engine" for item in app.sidebar.checkbox)
+    assert app.session_state["selected_backend"] == ("mps" if mps else None)
+    assert not any(item.label == "Precision" for item in app.sidebar.radio)
+    assert any(
+        item.value == "Select CPU or GPU to test images." for item in app.sidebar.caption
+    ) == (not mps)
+
+    app.sidebar.checkbox(key="inference-cpu").check().run()
+    assert not app.sidebar.checkbox(key="inference-CPU_AND_NE").value
+    assert app.session_state["selected_backend"] == ("CPU_AND_GPU" if mps else "CPU_ONLY")
+    assert app.sidebar.radio(key="coreml_precision").value == "float32"
+
+    app.sidebar.checkbox(key="inference-cpu").uncheck()
+    if mps:
+        app.sidebar.checkbox(key="inference-mps").uncheck()
+    app.run()
     assert not app.exception
-    assert app.session_state["selected_backend"] == "CPU_ONLY"
+    assert app.session_state["selected_backend"] is None
+    assert any(item.value == "Select CPU or GPU to test images." for item in app.sidebar.caption)
 
 
 @pytest.mark.parametrize(
@@ -106,6 +129,7 @@ def test_pytorch_testing_matches_training_choice(
     assert testing.options == training.options == (["CPU", "GPU"] if gpu else ["CPU"])
     assert testing.value == "cpu"
     assert app.session_state["selected_backend"] == "cpu"
+    assert not any(item.label == "Precision" for item in app.sidebar.radio)
     assert not any(item.label in {"CPU", "GPU", "Neural Engine"} for item in app.sidebar.checkbox)
     if gpu:
         testing.set_value(gpu).run()
