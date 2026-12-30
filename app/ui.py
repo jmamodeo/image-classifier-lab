@@ -273,8 +273,21 @@ h1#welcome-to-image-classifier-lab {{
     padding: 0;
     width: 1rem;
 }}
-.st-key-hardware-testing-heading [data-testid="stMarkdown"] p > span:last-child {{
-    margin-left: 2.7px;
+:is(.st-key-hardware-backward, .st-key-hardware-forward)
+    > [data-testid="stElementContainer"]:has(> [data-testid="stRadio"]),
+:is(.st-key-hardware-backward, .st-key-hardware-forward)
+    > [data-testid="stElementContainer"] > [data-testid="stRadio"]
+    > [data-testid="stWidgetLabel"] {{
+    width: 100%;
+}}
+:is(.st-key-hardware-backward, .st-key-hardware-forward)
+    > [data-testid="stElementContainer"] > [data-testid="stRadio"]
+    > [data-testid="stWidgetLabel"] > span:has(> [data-testid="stTooltipIcon"]) {{
+    margin-left: auto;
+}}
+.st-key-hardware-testing-heading [data-testid="stMarkdown"] p {{
+    text-align: justify;
+    text-align-last: justify;
 }}
 .st-key-hardware-forward {{
     padding-top: 0.75rem;
