@@ -836,10 +836,22 @@ def _sidebar() -> Settings:
         precision: Precision = "float32"
         if inference_backend in COMPUTE_UNITS:
             with st.container(key="hardware-precision"):
+                precision_options: tuple[Precision, Precision] = ("float32", "float16")
+
+                def remember_precision() -> None:
+                    st.session_state["saved_coreml_precision"] = st.session_state[
+                        "coreml_precision"
+                    ]
+
+                saved_precision: Precision = st.session_state.get(
+                    "saved_coreml_precision", "float32"
+                )
                 precision = st.radio(
                     "Precision",
-                    options=("float32", "float16"),
+                    options=precision_options,
+                    index=precision_options.index(saved_precision),
                     key="coreml_precision",
+                    on_change=remember_precision,
                     help=concepts["hardware_precision"].summary,
                 )
 

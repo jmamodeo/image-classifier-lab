@@ -14,7 +14,9 @@ def testing_sidebar() -> None:
     from app import ui
 
     ui._ensure_state()
-    st.session_state["selected_backend"] = ui._sidebar().inference_backend
+    settings = ui._sidebar()
+    st.session_state["selected_backend"] = settings.inference_backend
+    st.session_state["selected_precision"] = settings.precision
 
 
 def _start(
@@ -162,3 +164,34 @@ def test_coreml_detection_falls_back_when_conversion_is_unavailable(
     assert coreml._coreml_runtime_reason() == (
         "Core ML conversion is unavailable with the installed libraries."
     )
+
+
+@pytest.mark.parametrize("gpu_only", [True, False])
+def test_precision_is_remembered_after_switching_away_from_coreml(
+    monkeypatch: pytest.MonkeyPatch, gpu_only: bool
+) -> None:
+    app = _start(monkeypatch, "darwin", "arm64", mps=True)
+    assert app.sidebar.radio(key="coreml_precision").value == "float32"
+    app.sidebar.radio(key="coreml_precision").set_value("float16").run()
+    assert app.session_state["selected_precision"] == "float16"
+    app.run()
+    assert app.sidebar.radio(key="coreml_precision").value == "float16"
+
+    if gpu_only:
+        app.sidebar.checkbox(key="inference-mps").check().run()
+    app.sidebar.checkbox(key="inference-cpu").uncheck().run()
+    assert app.session_state["selected_backend"] == ("mps" if gpu_only else None)
+    assert not any(item.label == "Precision" for item in app.sidebar.radio)
+    assert app.session_state["selected_precision"] == "float32"
+
+    app.sidebar.checkbox(key="inference-cpu").check().run()
+    assert app.session_state["selected_backend"] == ("CPU_AND_GPU" if gpu_only else "CPU_ONLY")
+    assert app.sidebar.radio(key="coreml_precision").value == "float16"
+    assert app.session_state["selected_precision"] == "float16"
+
+    app.sidebar.radio(key="coreml_precision").set_value("float32").run()
+    app.sidebar.checkbox(key="inference-cpu").uncheck().run()
+    app.sidebar.checkbox(key="inference-cpu").check().run()
+    assert app.sidebar.radio(key="coreml_precision").value == "float32"
+    assert app.session_state["selected_precision"] == "float32"
+    assert not app.exception
