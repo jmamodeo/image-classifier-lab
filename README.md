@@ -97,7 +97,7 @@ The float32 package was 44,726,483 bytes and the float16 package 22,383,231 byte
 
 ### Try on your own hardware
 
-In the hosted lab, click **Run locally** at the bottom of the **Settings** sidebar, choose your platform, and extract the download. Each download is a zip named for the app and version, such as `image-classifier-lab-1.1.1-macos.zip`, and contains `launch` and `uninstall`.
+In the hosted lab, open the **Settings** sidebar (» at the top left) and click **Run locally** at the bottom, choose your platform, and extract the download. Each download is a zip named for the app and version, such as `image-classifier-lab-1.1.1-macos.zip`, and contains `launch` and `uninstall`.
 
 Open the `image-classifier-lab-<version>` folder. On Mac or Linux, run `./launch` in a terminal. On Windows, open PowerShell in that folder and run `powershell -ExecutionPolicy Bypass -File .\launch`.
 

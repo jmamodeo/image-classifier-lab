@@ -8,7 +8,11 @@
 
 ### Changed
 
+<<<<<<< HEAD
 - The **Images** sections of the Training and Testing cards now start on **Simple images** instead of **Upload your own**.
+=======
+- The Settings sidebar now starts collapsed.
+>>>>>>> origin/main
 - The **Testing** hardware "?" micro lesson is simpler: it no longer names Core ML, and it describes the Neural Engine as a processor built just for testing trained neural networks.
 - **Testing** now chooses its backend automatically. On Apple silicon with Core ML available, it starts with CPU checked (Core ML CPU_ONLY). **Neural Engine** appears directly below CPU only while CPU is checked, and starts unchecked each time it appears; unchecking CPU clears it. GPU alone uses PyTorch on MPS. Without Core ML, and on other computers including Intel Macs, Testing offers the same CPU/GPU choice as Training. The **Precision** setting is removed: Core ML and PyTorch always use float32, and History records float32.
 - The image options on the Training and Testing cards are now **Simple images**, **Complex images**, and **Upload your own** (previously Built-in shapes, Built-in images, and Upload images). Simple images are cartoon apples, oranges, and bananas drawn by the app in a simple style like the earlier shapes, with variation in size, position, tilt, and shade; apples and oranges look alike on purpose, and differ in color, in the apple's small dent, and in the apple's stem and leaf (oranges are plain round fruit). Complex images are the existing CIFAR-10 subset (airplanes, automobiles, and birds), downloaded once (about 170 MB) and cached, with an error on the card if the download fails, for example offline. CIFAR-10 (Krizhevsky, 2009) is a public dataset whose authors ask for a citation of their technical report; its page states no separate license. Upload your own works as before. The pre-recorded video lesson planned for later uses fruits as one of its teaching tools.

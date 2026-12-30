@@ -469,7 +469,7 @@ def main() -> None:
     st.set_page_config(
         page_title=APP_TITLE,
         layout="wide",
-        initial_sidebar_state="expanded",
+        initial_sidebar_state="collapsed",
     )
     _ensure_state()
     settings = _sidebar()
