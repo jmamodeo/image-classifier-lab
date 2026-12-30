@@ -674,7 +674,7 @@ def _source_picker(label: str, *, key: str) -> str:
         format_func=SOURCE_LABELS.__getitem__,
         horizontal=True,
         key=key,
-        index=2,
+        index=0,
         label_visibility="collapsed",
     )
     return str(source)
@@ -1298,7 +1298,7 @@ def _render_testing(
                     highlight="neutral",
                 )
             else:
-                current = str(st.session_state.get("source", "upload"))
+                current = str(st.session_state.get("source", "fruits"))
                 _render_network_diagram(
                     _diagram_class_names(current),
                     source=current,

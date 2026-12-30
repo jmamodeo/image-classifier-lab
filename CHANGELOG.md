@@ -8,6 +8,7 @@
 
 ### Changed
 
+- The **Images** sections of the Training and Testing cards now start on **Simple images** instead of **Upload your own**.
 - The Settings sidebar now starts collapsed.
 - The **Testing** hardware "?" micro lesson is simpler: it no longer names Core ML, and it describes the Neural Engine as a processor built just for testing trained neural networks.
 - **Testing** now chooses its backend automatically. On Apple silicon with Core ML available, it starts with CPU checked (Core ML CPU_ONLY). **Neural Engine** appears directly below CPU only while CPU is checked, and starts unchecked each time it appears; unchecking CPU clears it. GPU alone uses PyTorch on MPS. Without Core ML, and on other computers including Intel Macs, Testing offers the same CPU/GPU choice as Training. The **Precision** setting is removed: Core ML and PyTorch always use float32, and History records float32.

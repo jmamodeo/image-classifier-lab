@@ -84,8 +84,13 @@ def small_examples(monkeypatch: pytest.MonkeyPatch) -> None:
 def trained_app() -> Iterator[AppTest]:
     """One real tiny training run, shared by the tests that read its results."""
     with pytest.MonkeyPatch.context() as patch:
+        original = ui._cached_fruit_image_groups
         patch.setattr(
-            ui, "_cached_fruit_image_groups", lambda: examples.make_fruit_dataset(IMAGES_PER_CLASS)
+            ui,
+            "_cached_fruit_image_groups",
+            lambda *, testing=False: (
+                original(testing=True) if testing else examples.make_fruit_dataset(IMAGES_PER_CLASS)
+            ),
         )
         app = new_app().run()
         configure_tiny_run(app).run()
@@ -93,13 +98,13 @@ def trained_app() -> Iterator[AppTest]:
     yield app
 
 
-def test_app_loads_on_the_upload_form() -> None:
+def test_app_loads_on_simple_images() -> None:
     app = new_app().run()
     assert not app.exception
     assert app.title[0].value == "Welcome to Image Classifier Lab"
-    assert app.radio(key="source").value == "upload"
-    assert train_button(app).disabled
-    assert any("Add a label" in message for message in texts(app.info))
+    assert app.radio(key="source").value == "fruits"
+    assert app.radio(key="testing-source").value == "fruits"
+    assert not train_button(app).disabled
     assert not any('class="ic-app-footer"' in text for text in texts(app.markdown))
     assert not any("ic-statusbar" in text or "ic-chip" in text for text in texts(app.markdown))
     assert app.main.caption[0].value == ui.VIDEO_LESSON_PLACEHOLDER
@@ -147,11 +152,13 @@ def test_source_options_include_public_labeled_images(monkeypatch: pytest.Monkey
     labels = [field for field in app.text_input if field.label == "Label assigned"]
     assert [field.value for field in labels] == ["airplane", "automobile", "bird"]
     assert all(field.disabled for field in labels)
-    assert texts(app.caption).count("10 images") == 3
+    assert texts(app.caption).count("10 images") == 6
 
 
 def test_builtin_class_sizes_are_independent_and_survive_switching_sources() -> None:
     app = new_app().run()
+    app.radio(key="source").set_value("upload")
+    app.radio(key="testing-source").set_value("upload").run()
     assert not any(item.label == "Class Size" for item in app.selectbox)
     app.radio(key="source").set_value("fruits")
     app.radio(key="testing-source").set_value("fruits").run()
@@ -388,6 +395,8 @@ def test_training_and_testing_cards_are_below_the_video_placeholder() -> None:
 
 def test_upload_defaults_to_three_classes_without_removed_panels(small_examples: None) -> None:
     app = new_app().run()
+    app.radio(key="source").set_value("upload")
+    app.radio(key="testing-source").set_value("upload").run()
     assert not any(text.startswith("Your own images:") for text in texts(app.caption))
     assert sum(item.label == "Label assigned" for item in app.text_input) == 3
     assert sum(item.label == "Images" for item in app.file_uploader) == 3
@@ -547,6 +556,7 @@ def test_testing_requires_a_click_and_keeps_saved_results(trained_app: AppTest) 
     app = new_app()
     app.session_state[ui.TRAINING_RUNS_KEY] = trained_app.session_state[ui.TRAINING_RUNS_KEY]
     app.run()
+    app.radio(key="testing-source").set_value("upload").run()
     field = app.text_input(key="test-label-1")
     assert field.label == "Class expected" and field.value == "" and not field.disabled
     app.file_uploader(key="test-files-1").set_value(("probe.png", png(), "image/png")).run()
@@ -584,6 +594,7 @@ def test_testing_evaluates_multiple_upload_sets_with_optional_labels(
         ui, "perf_counter", iter([10.0, 11.0, 11.1, 11.3, 11.4, 11.6, 11.7, 12.5]).__next__
     )
     app.run()
+    app.radio(key="testing-source").set_value("upload").run()
     app.button(key="add-test-set").click().run()
     app.text_input(key="test-label-1").set_value("  APPLE ")
     app.file_uploader(key="test-files-1").set_value(
@@ -676,7 +687,7 @@ def test_testing_runs_a_mismatched_collection_without_changing_training_source(
     app.run()
     assert app.radio(key="testing-source").options == app.radio(key="source").options
     app.radio(key="testing-source").set_value("scenes").run()
-    assert app.radio(key="source").value == "upload"
+    assert app.radio(key="source").value == "fruits"
     fields = [field for field in app.text_input if field.label == "Class expected"]
     assert [field.value for field in fields] == ["airplane", "automobile", "bird"]
     assert all(field.disabled for field in fields)
@@ -706,7 +717,7 @@ def test_testing_requires_full_classes_after_duplicate_exclusion(
     (artifact,) = trained_app.session_state[ui.TRAINING_RUNS_KEY]
     groups = examples.make_fruit_test_candidates(50)
     excluded = frozenset(ui.image_fingerprint(image) for image in groups[0].images[:20])
-    monkeypatch.setattr(ui, "_cached_fruit_image_groups", lambda *, testing: groups)
+    monkeypatch.setattr(ui, "_cached_fruit_image_groups", lambda *, testing=False: groups)
     app = new_app()
     app.session_state[ui.TRAINING_RUNS_KEY] = (replace(artifact, image_fingerprints=excluded),)
     app.run()
@@ -744,6 +755,7 @@ def test_testing_saves_a_bounded_preview_for_a_large_upload(
     app = new_app()
     app.session_state[ui.TRAINING_RUNS_KEY] = trained_app.session_state[ui.TRAINING_RUNS_KEY]
     app.run()
+    app.radio(key="testing-source").set_value("upload").run()
     photo = io.BytesIO()
     Image.new("RGB", (800, 400)).save(photo, format="PNG")
     app.file_uploader(key="test-files-1").set_value(
@@ -790,6 +802,7 @@ def test_histories_select_new_runs_and_restore_older_results(
 
     app.session_state["training-history-table-8"] = {"selection": {"rows": [7]}}
     app.run()
+    app.radio(key="testing-source").set_value("upload").run()
     app.file_uploader(key="test-files-1").set_value(("probe.png", png(), "image/png")).run()
     app.button(key="test_image").click().run()
     assert app.text_input(key="testing-result-predicted-1-0").value == "apple"
@@ -850,6 +863,7 @@ def test_histories_select_new_runs_and_restore_older_results(
 
 
 def test_prediction_reports_an_unreadable_upload(trained_app: AppTest) -> None:
+    trained_app.radio(key="testing-source").set_value("upload").run()
     uploader = trained_app.file_uploader(key="test-files-1")
     uploader.set_value(("broken.png", b"not an image", "image/png")).run()
     assert not trained_app.exception
@@ -870,6 +884,7 @@ def test_testing_does_not_save_a_partial_run_when_a_late_image_is_unreadable(
         lambda _model, batch, _device: [[0.8, 0.1, 0.1] for _ in batch],
     )
     app.run()
+    app.radio(key="testing-source").set_value("upload").run()
     uploads = [(f"{index}.png", png(), "image/png") for index in range(ui.THUMBNAIL_LIMIT)]
     uploads.append(("broken-late.png", b"not an image", "image/png"))
     app.file_uploader(key="test-files-1").set_value(uploads).run()
@@ -886,6 +901,7 @@ def test_prediction_reports_a_model_failure(
         raise RuntimeError("boom")
 
     monkeypatch.setattr(ui, "predict_batch_probabilities", fail)
+    trained_app.radio(key="testing-source").set_value("upload").run()
     trained_app.file_uploader(key="test-files-1").set_value(("a.png", png(), "image/png")).run()
     trained_app.button(key="test_image").click().run()
     assert any("Could not test images on CPU" in message for message in texts(trained_app.error))
@@ -897,6 +913,7 @@ def test_prediction_reports_a_class_mismatch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(ui, "predict_batch_probabilities", lambda *_args: [[0.5, 0.5]])
+    trained_app.radio(key="testing-source").set_value("upload").run()
     trained_app.file_uploader(key="test-files-1").set_value(("a.png", png(), "image/png")).run()
     trained_app.button(key="test_image").click().run()
     assert any("does not match these classes" in message for message in texts(trained_app.error))
@@ -914,6 +931,7 @@ def test_saved_results_need_no_warning_after_settings_change(trained_app: AppTes
 
 def test_upload_form_previews_images_and_enables_training() -> None:
     app = new_app().run()
+    app.radio(key="source").set_value("upload").run()
     app.text_input(key="label_1").set_value("red")
     app.text_input(key="label_2").set_value("blue")
     app.text_input(key="label_3").set_value("green")
@@ -941,6 +959,7 @@ def test_upload_form_previews_images_and_enables_training() -> None:
 
 def test_upload_form_without_augmentation_enables_training() -> None:
     app = new_app().run()
+    app.radio(key="source").set_value("upload").run()
     by_label(app.sidebar.checkbox, "Augment training images").set_value(False)
     app.text_input(key="label_1").set_value("red")
     app.text_input(key="label_2").set_value("blue")
@@ -956,6 +975,7 @@ def test_upload_form_without_augmentation_enables_training() -> None:
 
 def test_upload_form_rejects_an_unreadable_file() -> None:
     app = new_app().run()
+    app.radio(key="source").set_value("upload").run()
     app.file_uploader(key="files_1").set_value([("bad.png", b"nope", "image/png")]).run()
     assert not app.exception
     assert any("bad.png" in message for message in texts(app.error))
@@ -965,6 +985,7 @@ def test_upload_form_rejects_an_unreadable_file() -> None:
 
 def test_upload_form_adds_and_removes_classes() -> None:
     app = new_app().run()
+    app.radio(key="source").set_value("upload").run()
 
     def training_remove_keys() -> list[str]:
         return [
@@ -985,6 +1006,7 @@ def test_upload_form_adds_and_removes_classes() -> None:
 
 def test_upload_form_stops_adding_at_the_class_limit() -> None:
     app = new_app().run()
+    app.radio(key="source").set_value("upload").run()
     app.session_state["class_ids"] = list(range(1, 8))
     app.session_state["next_class_id"] = 8
     app.run()
@@ -995,6 +1017,7 @@ def test_upload_form_stops_adding_at_the_class_limit() -> None:
 
 def test_a_single_class_cannot_be_split() -> None:
     app = new_app().run()
+    app.radio(key="source").set_value("upload").run()
     app.text_input(key="label_1").set_value("only")
     app.file_uploader(key="files_1").set_value(
         [("1.png", png(), "image/png"), ("2.png", png(), "image/png")]
@@ -1155,6 +1178,7 @@ def test_diagrams_sit_above_the_train_and_test_buttons() -> None:
 
 def test_training_diagram_follows_the_image_option_and_learning_mode() -> None:
     app = new_app().run()
+    app.radio(key="source").set_value("upload").run()
     training = diagrams(app)["training-network"]
     labels = diagram_texts(training)
     # Upload your own starts with three unlabeled class cards.
@@ -1187,12 +1211,13 @@ def test_testing_diagram_before_training_is_neutral() -> None:
     by_label(app.sidebar.selectbox, "Learning mode").set_value(LearningMode.NOVEL).run()
     found = diagrams(app)
     assert_neutral_diagram(found["testing-network"])
-    assert "Your image" in diagram_texts(found["testing-network"])
+    assert "Simple image" in diagram_texts(found["testing-network"])
     assert "From Scratch: the whole network learns" in diagram_texts(found["training-network"])
 
 
 def test_upload_diagram_lists_each_class_card_live() -> None:
     app = new_app().run()
+    app.radio(key="source").set_value("upload").run()
     app.text_input(key="label_1").set_value("daisy").run()
     by_label(app.button, "Add class").click().run()
     training = diagrams(app)["training-network"]
