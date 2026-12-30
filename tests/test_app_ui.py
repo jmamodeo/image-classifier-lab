@@ -1133,6 +1133,13 @@ def test_diagrams_sit_above_the_train_and_test_buttons() -> None:
         order = section_order(app, key)
         assert "diagram" in order and button in order, order
         assert order.index("diagram") < order.index(button)
+    # Before any training run, the Testing card already uses past-tense labels.
+    training = diagram_texts(diagrams(app)["training-network"])
+    testing = diagram_texts(diagrams(app)["testing-network"])
+    assert "learns now" in training
+    assert "highlighted = learns during training" in training
+    assert "learned in training" in testing
+    assert "highlighted = learned in training" in testing
 
 
 def test_training_diagram_follows_the_image_option_and_learning_mode() -> None:
@@ -1162,6 +1169,9 @@ def test_training_diagram_follows_the_image_option_and_learning_mode() -> None:
     by_label(app.sidebar.selectbox, "Learning mode").set_value(LearningMode.NOVEL).run()
     labels = diagram_texts(diagrams(app)["training-network"])
     assert "From Scratch: the whole network learns" in labels
+    assert "From Scratch: the whole network learned in training" in diagram_texts(
+        diagrams(app)["testing-network"]
+    )
 
 
 def test_upload_diagram_lists_each_class_card_live() -> None:
@@ -1192,12 +1202,12 @@ def test_testing_diagram_follows_the_model_selected_in_history(
     # The newest run (scenes, From Scratch) is selected first.
     labels = diagram_texts(diagrams(app)["testing-network"])
     assert "Complex image" in labels
-    assert "From Scratch: the whole network learns" in labels
+    assert "From Scratch: the whole network learned in training" in labels
     assert {"airplane", "automobile", "bird"} <= set(labels)
 
     # The diagram follows the selected model, not the sidebar's current Learning mode.
     by_label(app.sidebar.selectbox, "Learning mode").set_value(LearningMode.TRANSFER).run()
-    assert "From Scratch: the whole network learns" in diagram_texts(
+    assert "From Scratch: the whole network learned in training" in diagram_texts(
         diagrams(app)["testing-network"]
     )
     assert "Pretrained: already trained, stays fixed" in diagram_texts(
@@ -1210,5 +1220,12 @@ def test_testing_diagram_follows_the_model_selected_in_history(
     labels = diagram_texts(diagrams(app)["testing-network"])
     assert "Simple image" in labels
     assert {"apple", "orange", "banana"} <= set(labels)
+    assert "From Scratch: the whole network learned in training" in labels
+    assert "highlighted = learned in training" in labels
+    assert "learns now" not in labels
+    assert "highlighted = learns during training" not in labels
+    assert "highlighted = learns during training" in diagram_texts(
+        diagrams(app)["training-network"]
+    )
     # The training diagram still follows the current Training choices.
     assert "Complex image" in diagram_texts(diagrams(app)["training-network"])

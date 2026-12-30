@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from functools import partial
 from io import BytesIO
 from time import perf_counter
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import matplotlib.pyplot as plt
 import streamlit as st
@@ -296,6 +296,8 @@ h1#welcome-to-image-classifier-lab {{
 }}
 .st-key-training-card,
 .st-key-testing-card {{
+    /* Same spacing as the default gap between elements inside each card section. */
+    --ic-card-gap: 1rem;
     gap: 0;
     margin-top: 0.75rem;
     border: 1px solid rgba(23, 32, 42, 0.14);
@@ -320,7 +322,7 @@ h1#welcome-to-image-classifier-lab {{
 .st-key-testing-action,
 .st-key-testing-history,
 .st-key-testing-results {{
-    padding: 1rem 1.25rem 1.15rem;
+    padding: var(--ic-card-gap) 1.25rem 1.15rem;
     border-top: 1px solid rgba(23, 32, 42, 0.09);
 }}
 .st-key-app-toolbar,
@@ -333,6 +335,15 @@ h1#welcome-to-image-classifier-lab {{
 }}
 :is(.st-key-app-toolbar, .st-key-testing-toolbar) [data-testid="stHtml"] h4 {{
     margin: 0;
+}}
+/* Give the network diagram the same room as other elements in the cards.
+   Streamlit markdown has a negative bottom margin, which would put the button
+   right against the diagram. */
+[data-testid="stMarkdownContainer"]:has(> .ic-network-diagram) {{
+    margin-bottom: 0;
+}}
+.ic-network-diagram {{
+    padding: var(--ic-card-gap, 1rem) 0;
 }}
 .ic-empty {{
     display: flex;
@@ -689,7 +700,12 @@ def _model_source(artifact: Artifact) -> str:
 
 
 def _render_network_diagram(
-    class_names: Sequence[str], *, source: str, scratch: bool, key: str
+    class_names: Sequence[str],
+    *,
+    source: str,
+    scratch: bool,
+    key: str,
+    context: Literal["training", "testing"] = "training",
 ) -> None:
     st.markdown(
         network_diagram_svg(
@@ -697,6 +713,7 @@ def _render_network_diagram(
             scratch=scratch,
             input_label=INPUT_LABELS.get(source, "Your image"),
             key=key,
+            context=context,
         ),
         unsafe_allow_html=True,
     )
@@ -1277,6 +1294,7 @@ def _render_testing(
                     source=model_source,
                     scratch=trained.mode is LearningMode.NOVEL,
                     key="testing-network",
+                    context="testing",
                 )
             else:
                 current = str(st.session_state.get("source", "upload"))
@@ -1285,6 +1303,7 @@ def _render_testing(
                     source=current,
                     scratch=settings.mode is LearningMode.NOVEL,
                     key="testing-network",
+                    context="testing",
                 )
             with st.container(horizontal=True, horizontal_alignment="right"):
                 clicked = st.button(

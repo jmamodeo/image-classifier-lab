@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from xml.etree import ElementTree
 
+import pytest
+
 from app.network_diagram import INPUT_LABELS, network_diagram_svg, output_slots, shorten
 
 SVG = "{http://www.w3.org/2000/svg}"
@@ -175,3 +177,51 @@ def test_diagram_scales_to_the_card_width() -> None:
     svg = network_diagram_svg(FRUITS)
     assert 'viewBox="0 0 1240 464"' in svg
     assert 'width="100%"' in svg
+
+
+@pytest.mark.parametrize(
+    ("scratch", "training_expected", "testing_expected"),
+    [
+        (
+            False,
+            (
+                "Pretrained: already trained, stays fixed",
+                "learns now",
+                "highlighted = learns during training",
+            ),
+            (
+                "Pretrained: already trained, stays fixed",
+                "learned in training",
+                "highlighted = learned in training",
+            ),
+        ),
+        (
+            True,
+            (
+                "From Scratch: the whole network learns",
+                "highlighted = learns during training",
+            ),
+            (
+                "From Scratch: the whole network learned in training",
+                "highlighted = learned in training",
+            ),
+        ),
+    ],
+)
+def test_context_sets_the_tense_of_the_learning_labels(
+    scratch: bool, training_expected: tuple[str, ...], testing_expected: tuple[str, ...]
+) -> None:
+    training = network_diagram_svg(FRUITS, scratch=scratch, context="training")
+    testing = network_diagram_svg(FRUITS, scratch=scratch, context="testing")
+    assert training == network_diagram_svg(FRUITS, scratch=scratch)
+    training_labels = texts(parse(training))
+    testing_labels = texts(parse(testing))
+    assert set(training_expected) <= set(training_labels)
+    assert set(testing_expected) <= set(testing_labels)
+    assert not any("learns" in label for label in testing_labels)
+    assert not any("learned in training" in label for label in training_labels)
+    # Only the wording changes between the two cards; the same parts stay highlighted.
+    for shape in ("circle", "line"):
+        before = [element.attrib for element in parse(training).iter(SVG + shape)]
+        after = [element.attrib for element in parse(testing).iter(SVG + shape)]
+        assert before == after
