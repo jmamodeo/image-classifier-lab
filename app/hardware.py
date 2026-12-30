@@ -103,10 +103,8 @@ INFERENCE_LABELS = {
 }
 
 
-def coreml_configuration(*, cpu: bool, neural_engine: bool, gpu: str | None) -> str | None:
-    """Core ML compute units for the checked devices; every Core ML unit includes the CPU."""
-    if not cpu:
-        return None
+def coreml_configuration(*, neural_engine: bool, gpu: bool) -> str:
+    """Core ML compute units; every configuration includes the CPU."""
     if neural_engine:
         return "ALL" if gpu else "CPU_AND_NE"
     return "CPU_AND_GPU" if gpu else "CPU_ONLY"

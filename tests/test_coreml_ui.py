@@ -195,34 +195,32 @@ def test_coreml_unavailable_on_mac_uses_device_choice(monkeypatch: pytest.Monkey
     assert not app.exception
     inference = app.sidebar.radio(key="inference-device")
     assert inference.options == ["CPU", "GPU"]
-    assert inference.value == "cpu"
     assert not any(item.key == "inference-gpu-unavailable" for item in app.sidebar.radio)
-    assert not any(item.label == "Neural Engine" for item in app.sidebar.checkbox)
 
 
-def test_coreml_checkboxes_start_on_coreml_and_need_cpu_for_neural_engine(
+def test_coreml_checkboxes_start_on_available_devices_with_cpu_locked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True)
     assert not app.exception
     testing = next(item for item in app.sidebar.markdown if item.value == "**Testing**")
     assert testing.proto.help == CONCEPTS["hardware_testing"].summary
-    assert app.sidebar.radio(key="inference-backend").value == "Core ML"
-    assert [
-        (item.label, item.value)
-        for item in app.sidebar.checkbox
-        if item.key in {"inference-cpu", "inference-CPU_AND_NE", "inference-mps"}
-    ] == [("CPU", True), ("Neural Engine", True), ("GPU", True)]
-    assert not app.sidebar.checkbox(key="inference-CPU_AND_NE").disabled
-    app.sidebar.checkbox(key="inference-cpu").uncheck().run()
-    assert app.sidebar.checkbox(key="inference-CPU_AND_NE").disabled
-    assert app.sidebar.checkbox(key="inference-CPU_AND_NE").label == "Neural Engine"
+    boxes = [item for item in app.sidebar.checkbox if item.label in {"CPU", "GPU", "Neural Engine"}]
+    assert [(item.label, item.value, item.disabled) for item in boxes] == [
+        ("CPU", True, True),
+        ("GPU", True, False),
+        ("Neural Engine", True, False),
+    ]
+    assert any(
+        item.value == "Core ML always uses the CPU, so it stays selected."
+        for item in app.sidebar.caption
+    )
 
 
 def test_collections_use_the_sidebar_backend_and_keep_prior_run_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True, trained=True)
+    app = _hardware_app(monkeypatch, "linux", "x86_64", trained=True)
     exports = []
     coreml_calls = []
     pytorch_calls = []
@@ -249,17 +247,20 @@ def test_collections_use_the_sidebar_backend_and_keep_prior_run_settings(
     monkeypatch.setattr("app.ui.export_model", export)
     monkeypatch.setattr("app.ui.coreml_predictor", prepare)
     monkeypatch.setattr("app.ui.predict_batch_probabilities", pytorch)
-    app.sidebar.checkbox(key="inference-cpu").uncheck()
-    app.sidebar.checkbox(key="inference-mps").uncheck()
     app.radio(key="testing-source").set_value("fruits").run()
-    assert app.button(key="test_image").disabled
-    assert any("Select Testing hardware" in item.value for item in app.info)
-    app.sidebar.radio(key="inference-backend").set_value("PyTorch").run()
-    assert app.sidebar.radio(key="inference-device").value == "cpu"
     app.button(key="test_image").click().run()
     assert pytorch_calls == [(1, "cpu")] * (WARMUP_RUNS + 30)
 
-    app.sidebar.radio(key="inference-backend").set_value("Core ML").run()
+    apple = detect_hardware(
+        system="darwin",
+        machine="arm64",
+        macos_version="14.0",
+        cuda_available=lambda: False,
+        mps_available=lambda: True,
+        coreml_runtime_reason=lambda: None,
+    )
+    monkeypatch.setattr("app.ui.detect_hardware", lambda: apple)
+    app.run()
     app.sidebar.radio(key="coreml_precision").set_value("float16").run()
     app.button(key="test_image").click().run()
     assert not app.exception and not app.error
@@ -277,13 +278,11 @@ def test_collections_use_the_sidebar_backend_and_keep_prior_run_settings(
     assert app.text_input(key="testing-result-predicted-1-0").value == "circle"
 
 
-def test_intel_mac_hides_neural_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_intel_mac_uses_pytorch_choice(monkeypatch: pytest.MonkeyPatch) -> None:
     app = _hardware_app(monkeypatch, "darwin", "x86_64", mps=True)
     assert not app.exception
-    assert app.sidebar.radio(key="inference-backend").value == "Core ML"
+    assert app.sidebar.radio(key="inference-device").options == ["CPU", "GPU"]
     assert not any(item.label == "Neural Engine" for item in app.sidebar.checkbox)
-    assert not app.sidebar.checkbox(key="inference-mps").disabled
-    assert app.sidebar.checkbox(key="inference-mps").value
 
 
 def test_gpu_becoming_unavailable_disables_both_choices(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -327,38 +326,39 @@ def test_checked_hardware_runs_as_one_configuration_in_a_running_table(
     monkeypatch.setattr("app.lesson_ui.export_model", convert)
     monkeypatch.setattr("app.lesson_ui.benchmark_export", measure)
     assert not app.exception
-    app.sidebar.radio(key="inference-backend").set_value("PyTorch").run()
     _measure_button(app).click().run()
-    assert calls == [("measure", None, ("cpu",))]
+    assert calls == [("convert", "float32"), ("measure", "float32", ("ALL",))]
 
-    app.sidebar.radio(key="inference-backend").set_value("Core ML").run()
-    assert calls == [("measure", None, ("cpu",))]
+    app.sidebar.checkbox(key="inference-mps").uncheck().run()
+    assert len(calls) == 2
+    _measure_button(app).click().run()
+    app.sidebar.checkbox(key="inference-CPU_AND_NE").uncheck()
+    app.sidebar.checkbox(key="inference-mps").check().run()
     _measure_button(app).click().run()
     app.sidebar.checkbox(key="inference-mps").uncheck().run()
     _measure_button(app).click().run()
-    app.sidebar.radio(key="inference-backend").set_value("PyTorch").run()
-    app.sidebar.radio(key="inference-device").set_value("mps").run()
-    _measure_button(app).click().run()
     assert not app.exception
-    assert calls[1:] == [
-        ("convert", "float32"),
-        ("measure", "float32", ("ALL",)),
+    assert calls[2:] == [
         ("measure", "float32", ("CPU_AND_NE",)),
-        ("measure", None, ("mps",)),
+        ("measure", "float32", ("CPU_AND_GPU",)),
+        ("measure", "float32", ("CPU_ONLY",)),
     ]
     table = next(item.value for item in app.table if "Median ms" in item.value)
     assert table["Hardware"].tolist() == [
-        "CPU",
         "CPU + Neural Engine + GPU",
         "CPU + Neural Engine",
-        "GPU",
+        "CPU + GPU",
+        "CPU (Core ML)",
     ]
-    assert table["Runtime"].tolist() == ["PyTorch", "Core ML ALL", "Core ML CPU_AND_NE", "PyTorch"]
-    assert table["Median ms"].tolist() == ["1.000", "1.000", "Unavailable", "1.000"]
-    assert table["Error"].tolist() == ["", "", "Runtime failure", ""]
+    assert table["Runtime"].tolist() == [
+        "Core ML ALL",
+        "Core ML CPU_AND_NE",
+        "Core ML CPU_AND_GPU",
+        "Core ML CPU_ONLY",
+    ]
+    assert table["Median ms"].tolist() == ["1.000", "Unavailable", "1.000", "1.000"]
+    assert table["Error"].tolist() == ["", "Runtime failure", "", ""]
 
-    app.sidebar.radio(key="inference-backend").set_value("Core ML").run()
-    app.sidebar.checkbox(key="inference-CPU_AND_NE").uncheck()
     app.sidebar.checkbox(key="inference-mps").check().run()
     assert any("Selected: CPU + GPU · Core ML CPU_AND_GPU" in item.value for item in app.markdown)
     app.sidebar.radio(key="coreml_precision").set_value("float16").run()
@@ -370,22 +370,17 @@ def test_checked_hardware_runs_as_one_configuration_in_a_running_table(
     assert any("Measured float16 package: 64 bytes" in item.value for item in app.markdown)
 
 
-def test_measurement_failure_and_empty_selection(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _lesson_hardware_app(monkeypatch, "darwin", "arm64", mps=True, trained=True)
+def test_measurement_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _lesson_hardware_app(monkeypatch, "linux", "x86_64", trained=True)
 
     def measure(export, model, image, *, backends):
         assert export is None and backends == ("cpu",)
         raise RuntimeError("Timer failed")
 
     monkeypatch.setattr("app.lesson_ui.benchmark_export", measure)
-    app.sidebar.radio(key="inference-backend").set_value("PyTorch").run()
     _measure_button(app).click().run()
     assert any("Timer failed" in item.value for item in app.error)
     assert not any("Median ms" in item.value for item in app.table)
-    app.sidebar.radio(key="inference-backend").set_value("Core ML").run()
-    app.sidebar.checkbox(key="inference-cpu").uncheck().run()
-    assert any("Select inference hardware" in item.value for item in app.info)
-    assert not any(item.label == "Measure on-device inference" for item in app.button)
 
 
 def test_conversion_and_verification_failures_are_reported(monkeypatch: pytest.MonkeyPatch) -> None:

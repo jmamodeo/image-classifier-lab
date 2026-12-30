@@ -121,7 +121,7 @@ class Settings:
     shuffle: bool
     augment: bool
     seed: int
-    inference_backend: str | None
+    inference_backend: str
     precision: Precision
 
     @property
@@ -750,53 +750,41 @@ def _sidebar() -> Settings:
         devices = {"cpu": "CPU"}
         if gpu.available and gpu.key in {"cuda", "mps"}:
             devices[gpu.key] = "GPU"
-        with st.container(key="hardware-backward"):
-            device = st.radio(
-                "Training",
+
+        def pytorch_choice(label: str, section: str) -> str:
+            """The same CPU/GPU choice for Training and for Testing without Core ML."""
+            training = section == "training"
+            choice = st.radio(
+                label,
                 options=tuple(devices),
                 format_func=devices.__getitem__,
-                help=concepts["hardware_training"].summary,
+                help=concepts["hardware_training" if training else "hardware_testing"].summary,
+                key=None if training else "inference-device",
             )
             if not gpu.available:
-                with st.container(key="hardware-training-gpu"):
+                container = (
+                    "hardware-training-gpu" if training else "hardware-inference-gpu-unavailable"
+                )
+                with st.container(key=container):
                     st.radio(
                         "GPU unavailable",
                         options=("GPU",),
                         index=None,
                         disabled=True,
                         label_visibility="collapsed",
-                        key="training-gpu-unavailable",
+                        key=f"{section}-gpu-unavailable",
                     )
+            return str(choice)
+
+        with st.container(key="hardware-backward"):
+            device = pytorch_choice("Training", "training")
         coreml_reason = next(
             option.reason for option in hardware.inference if option.key == "CPU_ONLY"
         )
-        testing_help = concepts["hardware_testing"].summary
         with st.container(key="hardware-forward"):
-            use_coreml = False
-            if coreml_reason is None:
-                st.markdown("**Testing**", help=testing_help)
-                use_coreml = (
-                    st.radio(
-                        "Testing backend",
-                        options=("Core ML", "PyTorch"),
-                        horizontal=True,
-                        key="inference-backend",
-                        label_visibility="collapsed",
-                    )
-                    == "Core ML"
-                )
-            if use_coreml:
-                cpu_selected = st.checkbox("CPU", value=True, key="inference-cpu")
-                neural_available = hardware.apple_silicon and neural_engine.available
-                neural_selected = False
-                if hardware.apple_silicon:
-                    with st.container(key="hardware-inference-neural"):
-                        neural_selected = st.checkbox(
-                            "Neural Engine",
-                            value=neural_available,
-                            disabled=not (neural_available and cpu_selected),
-                            key=f"inference-{neural_engine.key}",
-                        )
+            if hardware.apple_silicon and coreml_reason is None:
+                st.markdown("**Testing**", help=concepts["hardware_testing"].summary)
+                st.checkbox("CPU", value=True, disabled=True)
                 with st.container(key="hardware-inference-gpu"):
                     gpu_selected = st.checkbox(
                         "GPU",
@@ -804,32 +792,21 @@ def _sidebar() -> Settings:
                         disabled=not gpu.available,
                         key=f"inference-{gpu.key}",
                     )
+                neural_available = neural_engine.available
+                with st.container(key="hardware-inference-neural"):
+                    neural_selected = st.checkbox(
+                        "Neural Engine",
+                        value=neural_available,
+                        disabled=not neural_available,
+                        key=f"inference-{neural_engine.key}",
+                    )
+                st.caption("Core ML always uses the CPU, so it stays selected.")
                 inference_backend = coreml_configuration(
-                    cpu=cpu_selected,
                     neural_engine=neural_selected and neural_available,
-                    gpu=gpu.key if gpu_selected and gpu.available else None,
+                    gpu=gpu_selected and gpu.available,
                 )
-                if not cpu_selected:
-                    st.caption("Select CPU to test with Core ML.")
             else:
-                inference_backend = st.radio(
-                    "Testing",
-                    options=tuple(devices),
-                    format_func=devices.__getitem__,
-                    key="inference-device",
-                    help=testing_help if coreml_reason is not None else None,
-                    label_visibility="visible" if coreml_reason is not None else "collapsed",
-                )
-                if not gpu.available:
-                    with st.container(key="hardware-inference-gpu-unavailable"):
-                        st.radio(
-                            "GPU unavailable",
-                            options=("GPU",),
-                            index=None,
-                            disabled=True,
-                            label_visibility="collapsed",
-                            key="inference-gpu-unavailable",
-                        )
+                inference_backend = pytorch_choice("Testing", "inference")
 
         with st.container(key="hardware-precision"):
             precision: Precision = st.radio(
@@ -1300,8 +1277,6 @@ def _render_testing(
         with _section("testing-action"):
             if trained is None:
                 st.info("Train a model to test on images.")
-            if backend is None:
-                st.info("Select Testing hardware in Settings to test images.")
             # Follows the model selected in Training History; before any run it shows
             # the network the current Training images would produce.
             if trained is not None:
@@ -1326,9 +1301,9 @@ def _render_testing(
                     key="test_image",
                     type="primary",
                     icon=":material/play_arrow:",
-                    disabled=not images or not complete or trained is None or backend is None,
+                    disabled=not images or not complete or trained is None,
                 )
-            if clicked and trained is not None and backend is not None and complete and images:
+            if clicked and trained is not None and complete and images:
                 run_id = runs[0].run_id + 1 if runs else 1
                 run = _test_images(run_id, trained, source, images, backend, precision, size)
                 if run is not None:

@@ -69,9 +69,9 @@ paragraphs = [
     **Precision**, compare **float32** and **float16** with **Compare \
     Core ML precision**. Look at the package size and, where supported, \
     whether the same names win. This changes the exported copy, not the \
-    training run. With just the CPU or just the GPU, the lab uses a \
-    program called PyTorch at float32. Combinations use Core ML at the \
-    chosen precision, so you may be changing the software as well as \
-    the hardware.""",
+    training run. On a Mac with Apple silicon, the lab uses Core ML at the \
+    chosen precision when it is available, even with just the CPU. \
+    Otherwise, it uses a program called PyTorch at float32 on the CPU \
+    or the GPU.""",
 ]
 visual = "on_device"
