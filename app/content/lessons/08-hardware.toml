@@ -65,13 +65,10 @@ paragraphs = [
     for tasks like this, the **Neural Engine**. Choosing several devices \
     gives the software options. It doesn't tell you which ones it used.""",
   """\
-    You can also try saving the weights with fewer digits. Under \
-    **Precision**, compare **float32** and **float16** with **Compare \
-    Core ML precision**. Look at the package size and, where supported, \
-    whether the same names win. This changes the exported copy, not the \
-    training run. When Core ML is available on Apple silicon, ticking the CPU \
-    uses Core ML at the chosen precision, with or without other devices. \
-    The GPU alone uses a program called PyTorch at float32. Other \
-    computers, and Macs without Core ML, also use PyTorch at float32.""",
+    With just the GPU, or on a computer without Core ML, the lab uses a \
+    program called PyTorch at float32. With the CPU on a Mac with Apple \
+    silicon and Core ML, the lab uses Core ML at float32, also when you \
+    add other devices, so you may be changing the software as well as \
+    the hardware."""
 ]
 visual = "on_device"

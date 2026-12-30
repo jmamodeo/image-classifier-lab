@@ -23,7 +23,6 @@ from app.coreml import (
     MEASURE_RUNS,
     WARMUP_RUNS,
     Export,
-    Precision,
     benchmark_export,
     export_model,
 )
@@ -102,7 +101,6 @@ class LabSnapshot:
     device: str
     trained: TrainedRun | None
     inference_backend: str | None
-    precision: Precision
     training_records: tuple[RunRecord, ...] = ()
     shapes: tuple[LabeledImages, ...] = ()
     trained_source: str | None = None
@@ -663,10 +661,10 @@ def _render_verification(exported: Export) -> None:
         st.error(f"Could not verify the Core ML model: {exported.verification_error}")
 
 
-def _prepare_coreml(trained: TrainedRun, precision: Precision) -> Export | None:
+def _prepare_coreml(trained: TrainedRun) -> Export | None:
     try:
         with st.spinner("Preparing the Core ML model..."):
-            return export_model(trained.model, trained.class_names, trained.val_images, precision)
+            return export_model(trained.model, trained.class_names, trained.val_images)
     except (RuntimeError, ValueError, OSError, TypeError) as exc:
         st.error(f"Could not convert the model to Core ML: {exc}")
         return None
@@ -681,13 +679,13 @@ def _on_device(snapshot: LabSnapshot) -> None:
         f"Run {trained.run_id}. The weights alone take {format_bytes(total * 4)} at float32 "
         f"and {format_bytes(total * 2)} at float16. A package holds more than the weights."
     )
-    precision = snapshot.precision
+    precision = "float32"
     backend = snapshot.inference_backend
     coreml = backend in COMPUTE_UNITS
     compare = st.button("Compare Core ML precision")
     measure = False
     if backend is None:
-        st.info("Select CPU or GPU in Settings to test images.")
+        st.info("Select inference hardware in the sidebar to measure it.")
     else:
         label = INFERENCE_LABELS[backend]
         runtime = f"Core ML {backend}" if coreml else "PyTorch"
@@ -698,7 +696,7 @@ def _on_device(snapshot: LabSnapshot) -> None:
     export_key = (trained.run_id, precision)
     exported = exports.get(export_key)
     if exported is None and (compare or (measure and coreml)):
-        exported = _prepare_coreml(trained, precision)
+        exported = _prepare_coreml(trained)
         if exported is not None:
             exports[export_key] = exported
     if exported is not None:
@@ -720,7 +718,7 @@ def _on_device(snapshot: LabSnapshot) -> None:
         except (RuntimeError, ValueError, OSError) as exc:
             st.error(f"Could not measure inference: {exc}")
         else:
-            row_precision = precision if coreml else "float32"
+            row_precision = precision
             key = (trained.run_id, backend, row_precision)
             timings.pop(key, None)
             timings[key] = (label, runtime, row_precision, timing)

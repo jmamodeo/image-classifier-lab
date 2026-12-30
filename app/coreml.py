@@ -140,7 +140,7 @@ def convert_model(
     model: nn.Module,
     class_names: Sequence[str],
     path: Path,
-    precision: Precision,
+    precision: Precision = "float32",
 ) -> None:
     """Save a classifier package without changing the model being trained."""
     if precision not in ("float32", "float16"):
@@ -206,7 +206,7 @@ def export_model(
     model: nn.Module,
     class_names: Sequence[str],
     images: Sequence[Image.Image],
-    precision: Precision,
+    precision: Precision = "float32",
     *,
     verify: bool = True,
 ) -> Export:

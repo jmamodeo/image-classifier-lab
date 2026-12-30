@@ -112,7 +112,6 @@ def test_fill_rejects_unknown_or_formatted_placeholders(template: str) -> None:
 SIDEBAR_HELP = (
     "hardware_training",
     "hardware_testing",
-    "hardware_precision",
     "transfer_learning",
     "learning_rate",
     "batch_size",

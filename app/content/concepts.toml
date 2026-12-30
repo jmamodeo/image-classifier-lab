@@ -4,11 +4,7 @@ summary = """A cook working alone does every step in turn, while a team can chop
 
 [hardware_testing]
 title = "Testing hardware"
-summary = """Once you've learned a recipe, cooking it is different work from learning it. Testing uses a trained model to name images without changing what it learned, and this setting picks the hardware. On a Mac with Apple silicon, ticking **CPU** uses Apple's Core ML software; you can add the **GPU** and the **Neural Engine**, a chip built for tasks like this. Choosing only the GPU uses PyTorch. Without Core ML, choose CPU or GPU, as for training."""
-
-[hardware_precision]
-title = "Precision"
-summary = """Writing 3.14159 is more exact than writing 3.14, but it takes more room. **Precision** is how many digits are used to store each of the model's learned numbers, called weights. **float32** keeps more digits; **float16** keeps fewer and uses about half the storage, which can change predictions slightly. This setting applies to every Testing run on **Core ML**, including CPU only, and is hidden otherwise. Training, and Testing with **PyTorch**, always use float32."""
+summary = """Once you've learned a recipe, cooking it is different work from learning it. Testing uses a trained model to name images without changing what it learned, and this setting picks the hardware. The **CPU** and **GPU** are the processors used for training. On a Mac with Apple's Core ML software, you can tick more than one, including the **Neural Engine**, a chip built for tasks like this. Core ML then chooses where each part runs, so ticking more boxes may not be faster. On other computers, Testing is a choice between CPU and GPU."""
 
 [transfer_learning]
 title = "Transfer learning and training from scratch"

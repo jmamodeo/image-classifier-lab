@@ -65,7 +65,6 @@ def snapshot(
         device="cpu",
         trained=trained,
         inference_backend="cpu",
-        precision="float32",
     )
 
 

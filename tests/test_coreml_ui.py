@@ -82,7 +82,6 @@ def sidebar_and_lesson_reader() -> None:
             device=settings.device,
             trained=trained,
             inference_backend=settings.inference_backend,
-            precision=settings.precision,
             training_records=tuple(run.record for run in runs),
         )
     )
@@ -208,10 +207,7 @@ def test_coreml_checkboxes_start_on_cpu_only(
         ("Neural Engine", False, False),
         ("GPU", False, False),
     ]
-    precision = app.sidebar.radio(key="coreml_precision")
-    assert precision.options == ["float32", "float16"] and precision.value == "float32"
-    assert precision.help == CONCEPTS["hardware_precision"].summary
-    assert not precision.proto.horizontal
+    assert not any(item.label == "Precision" for item in app.sidebar.radio)
 
 
 def test_collections_use_the_sidebar_backend_and_keep_prior_run_settings(
@@ -221,9 +217,9 @@ def test_collections_use_the_sidebar_backend_and_keep_prior_run_settings(
     exports = []
     coreml_calls = []
     pytorch_calls = []
-    exported = Export(b"zip", 3, "float16", None)
+    exported = Export(b"zip", 3, "float32", None)
 
-    def export(_model, _labels, _images, precision, *, verify):
+    def export(_model, _labels, _images, precision="float32", *, verify):
         exports.append((precision, verify))
         return exported
 
@@ -260,16 +256,15 @@ def test_collections_use_the_sidebar_backend_and_keep_prior_run_settings(
     app.run()
     app.sidebar.checkbox(key="inference-CPU_AND_NE").check()
     app.sidebar.checkbox(key="inference-mps").check().run()
-    app.sidebar.radio(key="coreml_precision").set_value("float16").run()
     app.button(key="test_image").click().run()
     assert not app.exception and not app.error
-    assert exports == [("float16", False)]
+    assert exports == [("float32", False)]
     assert coreml_calls == ["ALL"] * (WARMUP_RUNS + 30)
     assert pytorch_calls == [(1, "cpu")] * (WARMUP_RUNS + 30)
     history = app.dataframe[1].value
     assert history["Images tested"].tolist() == [30, 30]
     assert history["Testing hardware"].tolist() == ["CPU + GPU + Neural Engine", "CPU"]
-    assert history["Testing precision"].tolist() == ["float16", "float32"]
+    assert history["Testing precision"].tolist() == ["float32", "float32"]
     assert history["Training hardware"].tolist() == ["CPU", "CPU"]
     assert history["Training precision"].tolist() == ["float32", "float32"]
     app.session_state["testing-history-table-2"] = {"selection": {"rows": [1]}}
@@ -311,7 +306,7 @@ def test_checked_hardware_runs_as_one_configuration_in_a_running_table(
     app = _lesson_hardware_app(monkeypatch, "darwin", "arm64", mps=True, trained=True)
     calls = []
 
-    def convert(model, names, images, precision):
+    def convert(model, names, images, precision="float32"):
         calls.append(("convert", precision))
         verification = Verification(0 if precision == "float32" else 0.001, 1.0, len(images))
         return Export(b"zip", 128 if precision == "float32" else 64, precision, verification)
@@ -362,13 +357,14 @@ def test_checked_hardware_runs_as_one_configuration_in_a_running_table(
 
     app.sidebar.checkbox(key="inference-mps").check().run()
     assert any("Selected: CPU + GPU · Core ML CPU_AND_GPU" in item.value for item in app.markdown)
-    app.sidebar.radio(key="coreml_precision").set_value("float16").run()
     next(item for item in app.button if item.label == "Compare Core ML precision").click().run()
     _measure_button(app).click().run()
     table = next(item.value for item in app.table if "Median ms" in item.value)
-    assert table["Precision"].tolist()[-1] == "float16"
-    assert len(table["Hardware"]) == 5
-    assert any("Measured float16 package: 64 bytes" in item.value for item in app.markdown)
+    assert table["Precision"].tolist() == ["float32"] * 4
+    assert len(table["Hardware"]) == 4
+    assert calls[0] == ("convert", "float32")
+    assert sum(call[0] == "convert" for call in calls) == 1
+    assert any("Measured float32 package: 128 bytes" in item.value for item in app.markdown)
 
 
 def test_measurement_failure(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -387,7 +383,7 @@ def test_measurement_failure(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_conversion_and_verification_failures_are_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     app = _lesson_hardware_app(monkeypatch, "darwin", "arm64", mps=True, trained=True)
 
-    def convert(model, names, images, precision):
+    def convert(model, names, images, precision="float32"):
         raise RuntimeError("Conversion failed")
 
     monkeypatch.setattr("app.lesson_ui.export_model", convert)
@@ -418,3 +414,34 @@ def test_exploring_hardware_does_not_require_measurements(monkeypatch: pytest.Mo
     assert not app.session_state["coreml_exports"]
     assert not app.session_state["inference_timings"]
     assert any(item.value == "1 of 8 lessons explored." for item in app.caption)
+
+
+def test_empty_hardware_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _hardware_app(monkeypatch, "darwin", "arm64", mps=True, trained=True)
+    app.radio(key="testing-source").set_value("fruits").run()
+    assert not app.button(key="test_image").disabled
+    app.sidebar.checkbox(key="inference-cpu").uncheck().run()
+    assert not app.exception and not app.error
+    assert any(
+        item.value == "Select Testing hardware in Settings to test images."
+        for item in app.main.info
+    )
+    assert app.button(key="test_image").disabled
+    app.sidebar.checkbox(key="inference-cpu").check().run()
+    assert not app.exception and not app.error
+    assert not app.button(key="test_image").disabled
+    assert not any(
+        item.value == "Select Testing hardware in Settings to test images."
+        for item in app.main.info
+    )
+
+
+def test_empty_hardware_selection_in_lesson(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _lesson_hardware_app(monkeypatch, "darwin", "arm64", mps=True, trained=True)
+    app.sidebar.checkbox(key="inference-cpu").uncheck().run()
+    assert not app.exception and not app.error
+    assert any(
+        item.value == "Select inference hardware in the sidebar to measure it."
+        for item in app.main.info
+    )
+    assert not any(item.label == "Measure on-device inference" for item in app.button)

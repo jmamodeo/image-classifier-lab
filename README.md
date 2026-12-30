@@ -42,15 +42,15 @@ A new image takes the validation path: resize and normalize, with no flip and no
 
 ![A held-out circle classified as circle at 94.5% softmax share.](docs/prediction.png)
 
-When Testing uses Core ML, choose **Precision** in the **Hardware** sidebar to set float32 or float16. **Precision** is hidden when Testing uses PyTorch or no Testing device is selected. PyTorch inference always uses float32.
+Training and Testing always use float32, on both Core ML and PyTorch.
 
 The earlier run used Pretrained mode, CPU, Adam at learning rate 0.001, batch size 4, 5 epochs, 20% holdout, seed 0, shuffle and augmentation on.
 
 ## Hardware controls and measurements
 
-The **Hardware** sidebar has **Training**, **Testing**, and **Precision** controls. Training always uses float32 on CPU, CUDA, or Metal (MPS). **Test images** runs the selected Training History model on the chosen **Testing** hardware, even if it trained on a different device. Unavailable choices are disabled.
+The **Hardware** sidebar has **Training** and **Testing** controls. Training always uses float32 on CPU, CUDA, or Metal (MPS). **Test images** runs the selected Training History model on the chosen **Testing** hardware, even if it trained on a different device. Unavailable choices are disabled.
 
-The **Testing** hardware controls apply to all Testing image collections, both built-in and uploaded. The lab chooses the Testing backend automatically. On Apple silicon with Core ML available, Testing starts with CPU checked and GPU unchecked. Neural Engine appears directly below CPU only while CPU is checked, and starts unchecked each time it appears. CPU alone uses Core ML CPU_ONLY, CPU + Neural Engine uses CPU_AND_NE, CPU + GPU uses CPU_AND_GPU, and all three use ALL. Neural Engine requires macOS 13 or later. Core ML chooses where each layer runs, so selecting more devices may not be faster. GPU alone on Apple silicon uses float32 PyTorch on MPS. If nothing is checked, **Test images** is disabled until CPU or GPU is selected. On other computers, or on Apple silicon without Core ML, Testing uses float32 PyTorch and offers the same CPU/GPU choice as Training, defaulting to CPU. GPU uses MPS on a Mac or CUDA when an NVIDIA GPU is detected, and is disabled when no supported GPU is available.
+The **Testing** hardware controls apply to all Testing image collections, both built-in and uploaded. The lab chooses the Testing backend automatically. On Apple silicon with Core ML available, Testing starts with CPU checked and GPU unchecked. Neural Engine appears directly below CPU only while CPU is checked, and starts unchecked each time it appears. CPU alone uses Core ML CPU_ONLY, CPU + Neural Engine uses CPU_AND_NE, CPU + GPU uses CPU_AND_GPU, and all three use ALL. Neural Engine requires macOS 13 or later. Core ML chooses where each layer runs, so selecting more devices may not be faster. GPU alone on Apple silicon uses float32 PyTorch on MPS. If nothing is checked, **Test images** is disabled until CPU or GPU is selected. On other computers, including Intel Macs, or on Apple silicon without Core ML, Testing uses float32 PyTorch and offers the same CPU/GPU choice as Training, defaulting to CPU. GPU uses MPS on a Mac or CUDA when an NVIDIA GPU is detected, and is disabled when no supported GPU is available.
 
 To compare the wait, run the same collection and model with different Testing hardware. Every backend handles one image at a time. Testing reports total testing time and time per image. **Total testing time** includes setup, warm-up, and preparing saved previews; **Time per image** measures image preparation and prediction after warm-up.
 

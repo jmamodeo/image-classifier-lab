@@ -23,7 +23,6 @@ from PIL import Image, ImageOps
 from app.coreml import (
     COMPUTE_UNITS,
     WARMUP_RUNS,
-    Precision,
     coreml_predictor,
     export_model,
 )
@@ -122,7 +121,6 @@ class Settings:
     augment: bool
     seed: int
     inference_backend: str | None
-    precision: Precision
 
     @property
     def val_fraction(self) -> float:
@@ -197,7 +195,7 @@ class TestingRun:
     elapsed_seconds: float
     prediction_seconds: float
     backend: str
-    precision: Precision
+    precision: str
     class_size: str | None
     training_model: str | None = None
     model_training: ModelTraining | None = None
@@ -253,13 +251,11 @@ h1#welcome-to-image-classifier-lab {{
     opacity: 0.6;
 }}
 .st-key-hardware-backward,
-.st-key-hardware-forward,
-.st-key-hardware-precision {{
+.st-key-hardware-forward {{
     gap: 0.4rem;
 }}
 .st-key-hardware-backward [data-testid="stWidgetLabel"] p,
-.st-key-inference-device [data-testid="stWidgetLabel"] p,
-.st-key-hardware-precision [data-testid="stWidgetLabel"] p {{
+.st-key-inference-device [data-testid="stWidgetLabel"] p {{
     font-size: 1rem;
     font-weight: 600;
     line-height: 1.6;
@@ -280,8 +276,7 @@ h1#welcome-to-image-classifier-lab {{
 .st-key-hardware-testing-heading [data-testid="stMarkdown"] p > span:last-child {{
     margin-left: 2.7px;
 }}
-.st-key-hardware-forward,
-.st-key-hardware-precision {{
+.st-key-hardware-forward {{
     padding-top: 0.75rem;
     border-top: 1px solid rgba(23, 32, 42, 0.12);
 }}
@@ -828,32 +823,8 @@ def _sidebar() -> Settings:
                     neural_engine=cpu_selected and neural_selected and neural_engine.available,
                     gpu=gpu.key if gpu_selected and gpu.available else None,
                 )
-                if inference_backend is None:
-                    st.caption("Select CPU or GPU to test images.")
             else:
                 inference_backend = pytorch_choice("Testing", "inference")
-
-        precision: Precision = "float32"
-        if inference_backend in COMPUTE_UNITS:
-            with st.container(key="hardware-precision"):
-                precision_options: tuple[Precision, Precision] = ("float32", "float16")
-
-                def remember_precision() -> None:
-                    st.session_state["saved_coreml_precision"] = st.session_state[
-                        "coreml_precision"
-                    ]
-
-                saved_precision: Precision = st.session_state.get(
-                    "saved_coreml_precision", "float32"
-                )
-                precision = st.radio(
-                    "Precision",
-                    options=precision_options,
-                    index=precision_options.index(saved_precision),
-                    key="coreml_precision",
-                    on_change=remember_precision,
-                    help=concepts["hardware_precision"].summary,
-                )
 
     mode = st.sidebar.selectbox(
         "Learning mode",
@@ -939,7 +910,6 @@ def _sidebar() -> Settings:
         augment=augment,
         seed=seed,
         inference_backend=inference_backend,
-        precision=precision,
     )
 
 
@@ -1298,7 +1268,6 @@ def _render_testing(
 ) -> None:
     st.subheader("Testing", anchor=TESTING_ANCHOR)
     backend = settings.inference_backend
-    precision = settings.precision if backend in COMPUTE_UNITS else "float32"
     runs: tuple[TestingRun, ...] = st.session_state.get(TESTING_RUNS_KEY, ())
     with st.container(key="testing-card"):
         with _section("testing-toolbar"):
@@ -1317,7 +1286,7 @@ def _render_testing(
             if trained is None:
                 st.info("Train a model to test on images.")
             if backend is None:
-                st.info("Select CPU or GPU in Settings to test images.")
+                st.info("Select Testing hardware in Settings to test images.")
             # Follows the model selected in Training History; before any run it shows
             # the network the current Training images would produce.
             if trained is not None:
@@ -1346,7 +1315,7 @@ def _render_testing(
                 )
             if clicked and trained is not None and backend is not None and complete and images:
                 run_id = runs[0].run_id + 1 if runs else 1
-                run = _test_images(run_id, trained, source, images, backend, precision, size)
+                run = _test_images(run_id, trained, source, images, backend, size)
                 if run is not None:
                     runs = (run, *runs)[:_RUN_LIMIT]
                     st.session_state[TESTING_RUNS_KEY] = runs
@@ -1524,18 +1493,16 @@ def _render_testing_uploads(*, enabled: bool) -> tuple[list[TestingImage], bool]
 
 @contextmanager
 def _testing_predictor(
-    artifact: Artifact, backend: str, precision: Precision
+    artifact: Artifact, backend: str
 ) -> Iterator[Callable[[Image.Image], Sequence[float]]]:
     if backend in COMPUTE_UNITS:
-        key = (artifact.run_id, precision)
+        key = (artifact.run_id, "float32")
         exported = st.session_state.get("coreml_exports", {}).get(key)
         if exported is None:
             cache = st.session_state.setdefault("testing_coreml_exports", {})
             exported = cache.get(key)
             if exported is None:
-                exported = export_model(
-                    artifact.model, artifact.class_names, (), precision, verify=False
-                )
+                exported = export_model(artifact.model, artifact.class_names, (), verify=False)
                 cache.clear()
                 cache[key] = exported
         with coreml_predictor(exported, artifact.class_names, backend) as predict:
@@ -1565,7 +1532,6 @@ def _test_images(
     source: str,
     inputs: Sequence[TestingImage],
     backend: str,
-    precision: Precision,
     class_size: str | None,
 ) -> TestingRun | None:
     started = perf_counter()
@@ -1573,7 +1539,7 @@ def _test_images(
     predictions: list[TestingPrediction] = []
     prediction_seconds = 0.0
     try:
-        with _testing_predictor(artifact, backend, precision) as predict:
+        with _testing_predictor(artifact, backend) as predict:
             sample = inputs[0].open()
             for _ in range(WARMUP_RUNS):
                 predict(sample)
@@ -1618,7 +1584,7 @@ def _test_images(
         elapsed_seconds,
         prediction_seconds,
         backend,
-        precision,
+        "float32",
         class_size,
         model_training=_model_training(artifact),
     )
