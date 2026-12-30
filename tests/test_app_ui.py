@@ -1071,3 +1071,175 @@ def test_is_download_error_reads_the_message() -> None:
 def test_unstarted_form_is_detected() -> None:
     assert ui._is_unstarted([LabeledImages("", ()), LabeledImages("", ())])
     assert not ui._is_unstarted([LabeledImages("a", ()), LabeledImages("", ())])
+
+
+def diagrams(app: AppTest) -> dict[str, str]:
+    """The network diagrams on the page, keyed by "training-network" or "testing-network"."""
+    found = {}
+    for item in app.markdown:
+        body = str(item.value)
+        match = re.search(r'data-diagram="([^"]+)"', body)
+        if match and "ic-network-diagram" in body:
+            found[match.group(1)] = body
+    return found
+
+
+def diagram_texts(svg: str) -> list[str]:
+    root = ElementTree.fromstring(svg[svg.index("<svg") : svg.index("</svg>") + 6])
+    shown = []
+    for element in root.iter("{http://www.w3.org/2000/svg}text"):
+        shown.append(element.text or "")
+        shown.extend(child.tail or "" for child in element)
+    return shown
+
+
+def diagram_outputs(svg: str) -> int:
+    root = ElementTree.fromstring(svg[svg.index("<svg") : svg.index("</svg>") + 6])
+    return sum(
+        1
+        for circle in root.iter("{http://www.w3.org/2000/svg}circle")
+        if circle.get("cx") == "1119.0" and circle.get("r") == "20"
+    )
+
+
+def _walk(node: Any) -> Iterator[Any]:
+    for child in getattr(node, "children", {}).values():
+        yield child
+        yield from _walk(child)
+
+
+def assert_neutral_diagram(svg: str) -> None:
+    """The Testing diagram shows no learning-mode highlighting."""
+    for absent in (
+        "Pretrained",
+        "From Scratch",
+        "already trained",
+        "learns now",
+        "highlighted =",
+        "#C46B2C",
+        "#FBE3D2",
+        "#B85A1E",
+    ):
+        assert absent not in svg
+    assert "shortcut: each block also passes its input straight ahead" in diagram_texts(svg)
+    assert 'fill="#DCE5EF"' in svg
+    assert 'class="ic-stage-panels"' in svg
+
+
+def section_order(app: AppTest, key: str) -> list[str]:
+    """Diagrams and button labels inside one keyed card section, in page order."""
+    section = next(
+        node
+        for node in _walk(app.main)
+        if type(node).__name__ == "Block" and getattr(node, "key", None) == key
+    )
+    order = []
+    for node in _walk(section):
+        kind = type(node).__name__
+        if kind == "Button":
+            order.append(node.label)
+        elif kind == "Markdown" and "ic-network-diagram" in str(node.value):
+            order.append("diagram")
+    return order
+
+
+def test_diagrams_sit_above_the_train_and_test_buttons() -> None:
+    app = new_app().run()
+    assert not app.exception
+    assert set(diagrams(app)) == {"training-network", "testing-network"}
+    for key, button in (("app-train", "Train model"), ("testing-action", "Test images")):
+        order = section_order(app, key)
+        assert "diagram" in order and button in order, order
+        assert order.index("diagram") < order.index(button)
+    assert_neutral_diagram(diagrams(app)["testing-network"])
+
+
+def test_training_diagram_follows_the_image_option_and_learning_mode() -> None:
+    app = new_app().run()
+    training = diagrams(app)["training-network"]
+    labels = diagram_texts(training)
+    # Upload your own starts with three unlabeled class cards.
+    assert "Your image" in labels
+    assert [name for name in labels if name.startswith("Class ")] == [
+        "Class 1",
+        "Class 2",
+        "Class 3",
+    ]
+    assert diagram_outputs(training) == 3
+
+    app.radio(key="source").set_value("fruits").run()
+    labels = diagram_texts(diagrams(app)["training-network"])
+    assert "Simple image" in labels
+    assert {"apple", "orange", "banana"} <= set(labels)
+    assert "Pretrained: already trained, stays fixed" in labels
+
+    app.radio(key="source").set_value("scenes").run()
+    labels = diagram_texts(diagrams(app)["training-network"])
+    assert "Complex image" in labels
+    assert {"airplane", "automobile", "bird"} <= set(labels)
+
+    by_label(app.sidebar.selectbox, "Learning mode").set_value(LearningMode.NOVEL).run()
+    labels = diagram_texts(diagrams(app)["training-network"])
+    assert "From Scratch: the whole network learns" in labels
+
+
+def test_testing_diagram_before_training_is_neutral() -> None:
+    app = new_app().run()
+    by_label(app.sidebar.selectbox, "Learning mode").set_value(LearningMode.NOVEL).run()
+    found = diagrams(app)
+    assert_neutral_diagram(found["testing-network"])
+    assert "Your image" in diagram_texts(found["testing-network"])
+    assert "From Scratch: the whole network learns" in diagram_texts(found["training-network"])
+
+
+def test_upload_diagram_lists_each_class_card_live() -> None:
+    app = new_app().run()
+    app.text_input(key="label_1").set_value("daisy").run()
+    by_label(app.button, "Add class").click().run()
+    training = diagrams(app)["training-network"]
+    labels = diagram_texts(training)
+    assert diagram_outputs(training) == 4
+    positions = [labels.index(name) for name in ("daisy", "Class 2", "Class 3", "Class 4")]
+    assert positions == sorted(positions)
+    assert "4 classes" in labels
+
+    app.button(key="remove_4").click().run()
+    assert diagram_outputs(diagrams(app)["training-network"]) == 3
+
+
+def test_testing_diagram_follows_the_model_selected_in_history(
+    small_examples: None,
+) -> None:
+    app = new_app().run()
+    configure_tiny_run(app, LearningMode.NOVEL).run()
+    train_button(app).click().run()
+    app.radio(key="source").set_value("scenes").run()
+    train_button(app).click().run()
+    assert not app.exception
+
+    # The newest run (scenes, From Scratch) is selected first.
+    testing = diagrams(app)["testing-network"]
+    labels = diagram_texts(testing)
+    assert "Complex image" in labels
+    assert_neutral_diagram(testing)
+    assert "From Scratch: the whole network learns" in diagram_texts(
+        diagrams(app)["training-network"]
+    )
+    assert {"airplane", "automobile", "bird"} <= set(labels)
+
+    # Changing the sidebar's Learning mode changes only the Training diagram.
+    by_label(app.sidebar.selectbox, "Learning mode").set_value(LearningMode.TRANSFER).run()
+    assert diagrams(app)["testing-network"] == testing
+    assert "Pretrained: already trained, stays fixed" in diagram_texts(
+        diagrams(app)["training-network"]
+    )
+
+    # Selecting the older fruits run switches the testing diagram to that model.
+    app.session_state["training-history-table-2"] = {"selection": {"rows": [1]}}
+    app.run()
+    labels = diagram_texts(diagrams(app)["testing-network"])
+    assert "Simple image" in labels
+    assert {"apple", "orange", "banana"} <= set(labels)
+    assert_neutral_diagram(diagrams(app)["testing-network"])
+    # The training diagram still follows the current Training choices.
+    assert "Complex image" in diagram_texts(diagrams(app)["training-network"])
