@@ -40,6 +40,8 @@ from app.data import (
 from app.errors import DatasetError, TrainingError, UserFacingError
 from app.examples import (
     BUILTIN_CLASS_SIZES,
+    FRUIT_LABELS,
+    PUBLIC_LABELS,
     make_cifar_dataset,
     make_cifar_test_candidates,
     make_fruit_dataset,
@@ -52,6 +54,7 @@ from app.hardware_download import render_hardware_download
 from app.lesson_ui import HEADING_JUMP_KEY_PREFIX, scroll_to_heading
 from app.measure import RunRecord, make_run_record
 from app.model import LearningMode
+from app.network_diagram import INPUT_LABELS, network_diagram_svg
 from app.plots import plot_confusion, plot_history, plot_probabilities
 from app.training import (
     DEFAULT_AUGMENT,
@@ -495,6 +498,12 @@ def _render_workspace(settings: Settings) -> None:
 
         with _section("app-train"):
             _render_train_status(groups, problem)
+            _render_network_diagram(
+                _diagram_class_names(source),
+                source=source,
+                scratch=settings.mode is LearningMode.NOVEL,
+                key="training-network",
+            )
             with st.container(horizontal=True, horizontal_alignment="right"):
                 clicked = st.button(
                     "Train model",
@@ -651,6 +660,46 @@ def _source_picker(label: str, *, key: str) -> str:
         label_visibility="collapsed",
     )
     return str(source)
+
+
+def _diagram_class_names(source: str) -> tuple[str, ...]:
+    """Output classes of the network the current Training images would train."""
+    if source == "fruits":
+        return FRUIT_LABELS
+    if source == "scenes":
+        return PUBLIC_LABELS
+    # One output per upload class card, in card order; an unlabeled card shows its title.
+    names = []
+    for position, class_id in enumerate(st.session_state.class_ids, start=1):
+        label = str(st.session_state.get(f"label_{class_id}", "") or "").strip()
+        names.append(label or f"Class {position}")
+    return tuple(names)
+
+
+def _model_source(artifact: Artifact) -> str:
+    """The image option a trained model learned from."""
+    if artifact.inputs is not None:
+        return artifact.inputs.source
+    names = tuple(artifact.class_names)
+    if names == FRUIT_LABELS:
+        return "fruits"
+    if names == PUBLIC_LABELS:
+        return "scenes"
+    return "upload"
+
+
+def _render_network_diagram(
+    class_names: Sequence[str], *, source: str, scratch: bool, key: str
+) -> None:
+    st.markdown(
+        network_diagram_svg(
+            class_names,
+            scratch=scratch,
+            input_label=INPUT_LABELS.get(source, "Your image"),
+            key=key,
+        ),
+        unsafe_allow_html=True,
+    )
 
 
 def _render_train_status(
@@ -1219,6 +1268,24 @@ def _render_testing(
                 st.info("Train a model to test on images.")
             if backend is None:
                 st.info("Select Testing hardware in Settings to test images.")
+            # Follows the model selected in Training History; before any run it shows
+            # the network the current Training images would produce.
+            if trained is not None:
+                model_source = _model_source(trained)
+                _render_network_diagram(
+                    trained.class_names,
+                    source=model_source,
+                    scratch=trained.mode is LearningMode.NOVEL,
+                    key="testing-network",
+                )
+            else:
+                current = str(st.session_state.get("source", "upload"))
+                _render_network_diagram(
+                    _diagram_class_names(current),
+                    source=current,
+                    scratch=settings.mode is LearningMode.NOVEL,
+                    key="testing-network",
+                )
             with st.container(horizontal=True, horizontal_alignment="right"):
                 clicked = st.button(
                     "Test images",
