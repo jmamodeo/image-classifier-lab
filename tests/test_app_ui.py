@@ -1176,7 +1176,38 @@ def test_diagrams_sit_above_the_train_and_test_buttons() -> None:
     assert_neutral_diagram(diagrams(app)["testing-network"])
 
 
-def test_training_diagram_follows_the_image_option_and_learning_mode() -> None:
+@pytest.fixture
+def local_complex_images(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Generated Complex images, so tests don't depend on downloading CIFAR-10."""
+
+    class LocalCIFAR10:
+        class_to_idx = {label: index for index, label in enumerate(examples.PUBLIC_LABELS)}
+
+        def __init__(self, train: bool) -> None:
+            self.train = train
+            self.targets = [
+                index % len(examples.PUBLIC_LABELS)
+                for index in range(len(examples.PUBLIC_LABELS) * 100)
+            ]
+
+        def __getitem__(self, index: int) -> tuple[Image.Image, int]:
+            color = (index % 256, index // 256, 0 if self.train else 1)
+            return Image.new("RGB", (32, 32), color), self.targets[index]
+
+    def open_local(root: Path, *, train: bool = True) -> LocalCIFAR10:
+        return LocalCIFAR10(train)
+
+    monkeypatch.setattr(examples, "_open_cifar", open_local)
+    ui._cached_scene_image_groups.clear()
+    try:
+        yield
+    finally:
+        ui._cached_scene_image_groups.clear()
+
+
+def test_training_diagram_follows_the_image_option_and_learning_mode(
+    local_complex_images: None,
+) -> None:
     app = new_app().run()
     app.radio(key="source").set_value("upload").run()
     training = diagrams(app)["training-network"]
@@ -1233,6 +1264,7 @@ def test_upload_diagram_lists_each_class_card_live() -> None:
 
 def test_testing_diagram_follows_the_model_selected_in_history(
     small_examples: None,
+    local_complex_images: None,
 ) -> None:
     app = new_app().run()
     configure_tiny_run(app, LearningMode.NOVEL).run()
