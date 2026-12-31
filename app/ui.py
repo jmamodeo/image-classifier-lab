@@ -1336,7 +1336,7 @@ def _render_testing_history(
 ) -> TestingRun | None:
     _card_heading("testing-history", "History")
     if not runs:
-        st.caption("No testing runs yet. Use Test images to add one.")
+        st.caption("No testing runs yet. Use Test model to add one.")
         return None
 
     models = {run.run_id: run for run in training_runs}
