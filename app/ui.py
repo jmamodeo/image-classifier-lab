@@ -352,6 +352,24 @@ h1#welcome-to-image-classifier-lab {{
 .ic-network-diagram {{
     padding: var(--ic-card-gap, 1rem) 0;
 }}
+.st-key-app-train [data-testid="stHorizontalBlock"]:has(.st-key-train_model),
+.st-key-testing-action [data-testid="stHorizontalBlock"]:has(.st-key-test_image) {{
+    position: relative;
+    /* Transparent here; the pseudo-element draws the same line to the card edges. */
+    border-top: 1px solid transparent;
+    /* Match the bottom padding between the button and the History divider. */
+    padding-top: 1.15rem;
+}}
+.st-key-app-train [data-testid="stHorizontalBlock"]:has(.st-key-train_model)::before,
+.st-key-testing-action [data-testid="stHorizontalBlock"]:has(.st-key-test_image)::before {{
+    content: "";
+    position: absolute;
+    top: -1px;
+    left: -1.25rem;
+    right: -1.25rem;
+    border-top: 1px solid rgba(23, 32, 42, 0.09);
+    pointer-events: none;
+}}
 .ic-empty {{
     display: flex;
     align-items: center;
@@ -515,6 +533,7 @@ def _render_workspace(settings: Settings) -> None:
                 split = None
 
         with _section("app-train"):
+            _card_heading("training-model", "Model")
             _render_train_status(groups, problem)
             _render_network_diagram(
                 _diagram_class_names(source),
@@ -1283,6 +1302,7 @@ def _render_testing(
                     source, trained, BUILTIN_CLASS_SIZES[size]
                 )
         with _section("testing-action"):
+            _card_heading("testing-model", "Model")
             if trained is None:
                 st.info("Train a model to test on images.")
             if backend is None:
@@ -1307,7 +1327,7 @@ def _render_testing(
                 )
             with st.container(horizontal=True, horizontal_alignment="right"):
                 clicked = st.button(
-                    "Test images",
+                    "Test model",
                     key="test_image",
                     type="primary",
                     icon=":material/play_arrow:",
@@ -1334,7 +1354,7 @@ def _render_testing_history(
 ) -> TestingRun | None:
     _card_heading("testing-history", "History")
     if not runs:
-        st.caption("No testing runs yet. Use Test images to add one.")
+        st.caption("No testing runs yet. Use Test model to add one.")
         return None
 
     models = {run.run_id: run for run in training_runs}
