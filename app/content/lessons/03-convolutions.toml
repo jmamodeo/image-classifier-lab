@@ -47,7 +47,9 @@ paragraphs = [
   """\
     Put a curve under two eyes and you might see a smile. As signals \
     travel through the parts of your brain that handle sight, cells can \
-    take in clues from wider areas. Some respond much more strongly to \
+    combine the pieces found by earlier cells, \
+    building them into larger shapes, object parts and, eventually, \
+    whole objects. Some respond much more strongly to \
     a face than to other things.""",
   """\
     Select your shapes run in **Training History**. Starting here? Train \
