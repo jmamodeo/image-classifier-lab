@@ -354,9 +354,21 @@ h1#welcome-to-image-classifier-lab {{
 }}
 .st-key-app-train [data-testid="stHorizontalBlock"]:has(.st-key-train_model),
 .st-key-testing-action [data-testid="stHorizontalBlock"]:has(.st-key-test_image) {{
-    border-top: 1px solid rgba(23, 32, 42, 0.09);
+    position: relative;
+    /* Transparent here; the pseudo-element draws the same line to the card edges. */
+    border-top: 1px solid transparent;
     /* Match the bottom padding between the button and the History divider. */
     padding-top: 1.15rem;
+}}
+.st-key-app-train [data-testid="stHorizontalBlock"]:has(.st-key-train_model)::before,
+.st-key-testing-action [data-testid="stHorizontalBlock"]:has(.st-key-test_image)::before {{
+    content: "";
+    position: absolute;
+    top: -1px;
+    left: -1.25rem;
+    right: -1.25rem;
+    border-top: 1px solid rgba(23, 32, 42, 0.09);
+    pointer-events: none;
 }}
 .ic-empty {{
     display: flex;
