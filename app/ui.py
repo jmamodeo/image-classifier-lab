@@ -352,6 +352,12 @@ h1#welcome-to-image-classifier-lab {{
 .ic-network-diagram {{
     padding: var(--ic-card-gap, 1rem) 0;
 }}
+.st-key-app-train [data-testid="stHorizontalBlock"]:has(.st-key-train_model),
+.st-key-testing-action [data-testid="stHorizontalBlock"]:has(.st-key-test_image) {{
+    border-top: 1px solid rgba(23, 32, 42, 0.09);
+    /* Match the bottom padding between the button and the History divider. */
+    padding-top: 1.15rem;
+}}
 .ic-empty {{
     display: flex;
     align-items: center;
