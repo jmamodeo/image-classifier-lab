@@ -4,7 +4,7 @@ summary = """A cook working alone does every step in turn, while a team can chop
 
 [hardware_testing]
 title = "Testing hardware"
-summary = """Once you've learned a recipe, cooking it is different work from learning it. Testing uses a trained model to name images without changing what it learned, and this setting picks the hardware. On a Mac with Apple silicon, you can tick **CPU** and/or **GPU**; with CPU, add **Neural Engine**, a processor built just for testing trained neural networks quickly, with little power. The Mac then chooses where each part runs, so ticking more boxes may not be faster. On other computers, Testing is a choice between CPU and GPU."""
+summary = """Once you've learned a recipe, cooking it is different work from learning it. Testing uses a trained model to name images without changing what it learned, and this setting picks the hardware. On a Mac with Apple silicon, you can tick **CPU** and/or **GPU**; with CPU, add **Neural Engine**, a processor built just for running trained neural networks quickly, with little power. The Mac then chooses where each part runs, so ticking more boxes may not be faster. On other computers, Testing is a choice between CPU and GPU."""
 
 [transfer_learning]
 title = "Transfer learning and training from scratch"
