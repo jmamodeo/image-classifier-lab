@@ -1309,7 +1309,7 @@ def _render_testing(
                 )
             with st.container(horizontal=True, horizontal_alignment="right"):
                 clicked = st.button(
-                    "Test images",
+                    "Test model",
                     key="test_image",
                     type="primary",
                     icon=":material/play_arrow:",

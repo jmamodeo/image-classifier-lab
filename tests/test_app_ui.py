@@ -389,7 +389,7 @@ def test_training_and_testing_cards_are_below_the_video_placeholder() -> None:
         for card in ("training", "testing")
         for heading in ("Images", "Model", "History", "Results")
     ]
-    assert by_label(app.button, "Test images").disabled
+    assert by_label(app.button, "Test model").disabled
     assert not app.dataframe
 
 
@@ -1169,7 +1169,7 @@ def test_diagrams_sit_above_the_train_and_test_buttons() -> None:
     app = new_app().run()
     assert not app.exception
     assert set(diagrams(app)) == {"training-network", "testing-network"}
-    for key, button in (("app-train", "Train model"), ("testing-action", "Test images")):
+    for key, button in (("app-train", "Train model"), ("testing-action", "Test model")):
         order = section_order(app, key)
         assert "diagram" in order and button in order, order
         assert order.index("diagram") < order.index(button)
