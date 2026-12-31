@@ -515,6 +515,7 @@ def _render_workspace(settings: Settings) -> None:
                 split = None
 
         with _section("app-train"):
+            _card_heading("training-model", "Model")
             _render_train_status(groups, problem)
             _render_network_diagram(
                 _diagram_class_names(source),
@@ -1283,6 +1284,7 @@ def _render_testing(
                     source, trained, BUILTIN_CLASS_SIZES[size]
                 )
         with _section("testing-action"):
+            _card_heading("testing-model", "Model")
             if trained is None:
                 st.info("Train a model to test on images.")
             if backend is None:

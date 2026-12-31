@@ -387,7 +387,7 @@ def test_training_and_testing_cards_are_below_the_video_placeholder() -> None:
     assert card_headings == [
         f'<h4 id="{card}-{heading.lower()}">{heading}</h4>'
         for card in ("training", "testing")
-        for heading in ("Images", "History", "Results")
+        for heading in ("Images", "Model", "History", "Results")
     ]
     assert by_label(app.button, "Test images").disabled
     assert not app.dataframe
